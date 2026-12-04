@@ -12,7 +12,7 @@ This bundle supports a cumulative Overleaf workflow in which bacterial taxa are:
 
 - `REPRODUCIBLE_PROMPT.md` — self-contained prompt for a new AI conversation.
 - `taxa_dictionary_tools.py` — dependency-free audit and update utility.
-- `taxa-dictionary.tex` — a copy of the current working dictionary at the time this bundle was created.
+- The working dictionary is `../taxa-dictionary.tex` (in `manuscript/`, the file loaded by `Manuscript.tex` and `AnalysisSubCohort.tex`). The bundle no longer keeps its own copy, so the commands below point there.
 - `example-summary.tex` — the current converted summary, used as a working example and test fixture.
 - `taxa-updates-template.json` — structured template for additions and conflict merges.
 - `example-merge-faeca.json` — demonstration of the `Clostridiales or Eubacteriales` merge rule; it is not applied automatically.
@@ -50,7 +50,7 @@ Existing order is preserved, exact duplicates are ignored, and no current/former
 
 ```bash
 python3 taxa_dictionary_tools.py audit \
-  --dictionary taxa-dictionary.tex \
+  --dictionary ../taxa-dictionary.tex \
   --summary example-summary.tex
 ```
 
@@ -60,7 +60,7 @@ The command exits with status 0 when no audit errors are found. Add `--strict` t
 
 ```bash
 python3 taxa_dictionary_tools.py inventory \
-  --dictionary taxa-dictionary.tex \
+  --dictionary ../taxa-dictionary.tex \
   > dictionary-inventory.json
 ```
 
@@ -70,7 +70,7 @@ Write to a new file:
 
 ```bash
 python3 taxa_dictionary_tools.py merge \
-  --dictionary taxa-dictionary.tex \
+  --dictionary ../taxa-dictionary.tex \
   --lineage taxLineFaecalibacterium \
   --rank Order \
   --value Eubacteriales \
@@ -81,7 +81,7 @@ Edit in place while retaining a `.bak` backup:
 
 ```bash
 python3 taxa_dictionary_tools.py merge \
-  --dictionary taxa-dictionary.tex \
+  --dictionary ../taxa-dictionary.tex \
   --lineage taxLineFaecalibacterium \
   --rank Order \
   --value Eubacteriales \
@@ -94,7 +94,7 @@ First copy `taxa-updates-template.json`, replace its placeholders with source-su
 
 ```bash
 python3 taxa_dictionary_tools.py apply \
-  --dictionary taxa-dictionary.tex \
+  --dictionary ../taxa-dictionary.tex \
   --spec taxa-updates.json \
   --output taxa-dictionary-updated.tex
 ```

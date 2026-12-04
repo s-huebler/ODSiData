@@ -35,3 +35,6 @@ archive-claim-network/**/*.pdf
 # Ignore QIIME artifacts anywhere in the repository
 *.qza
 *.qzv
+
+# LaTeX build logs in the manuscript folder (never synced to Overleaf)
+manuscript/*.log
