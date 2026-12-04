@@ -499,6 +499,9 @@ QA `noncanonical_transplant_type_values` is empty. All non-NA `transplant_type` 
 - DAmico has no overall aGVHD grade, so `agvhd_grade` is NA for the whole study
   even though 59 samples have `agvhd` = 1. Deriving it from the organ stages
   would require applying the Glucksberg composite table; not attempted.
+- **Disease groupings (2026-12-04).** `disease` is ungrouped by design; the
+  analysis grouping (and the judgement calls listed in the 2026-12-04 disease
+  entry) is to be decided later with clinical input.
 
 ---
 
@@ -771,3 +774,73 @@ Separately confirmed the palette is hue-for-hue identical to the old
 - `Canonical_Schema`: the `study` row's documented value set drops `Liu2017` and
   gains `Liu`.
 - `Value_Map`: same substitution wherever `Liu2017` appears as a harmonized value.
+
+## 2026-12-04 — disease: per-study spelled-out labels, no grouping
+
+**Decision.** `disease` is now each study's own diagnosis label, spelled out in
+English with its most common interpretation and with spelling mistakes
+corrected. Nothing is grouped across studies. The crosswalk is the
+`disease_labels` table in the harmonizer (one row per study and exact source
+label, with a note citing where the abbreviation is defined), replacing the
+regex-based `harmonize_disease()` and its 28-value grouped vocabulary.
+Unmapped source labels return NA and are listed by the new QA table
+`unmapped_disease_values`.
+
+**Why.** Sophie wants the original diagnostic detail kept so groupings can be
+chosen later with clinical input. The old shared vocabulary had already
+collapsed or lost detail (e.g. Ingham "ALL, T-cell" and "cALL (pre-B)" both to
+"acute lymphoblastic leukemia"), and it let 7 Ingham labels fall through as
+raw lower-case text (paper audit 2026-12-03, Ingham finding 6).
+
+### Per-study rules
+
+| study | source column(s) | notes |
+|---|---|---|
+| Artacho | `Disease` | key from Table S1 footnote (b); OAL = other acute leukemias, BMA = bone marrow aplasia, MM = multiple myeloma & plasma cell disorders |
+| DAmico | `Diagnosis` | B and T ALL kept apart; RCC = refractory cytopenia of childhood |
+| Fujimoto | `Disease` | broad categories by design (acute leukemia, malignant lymphoma, MDS or MPN, other disease) |
+| Ingham | `disease` | IBMTR names; "Precurser" and "syndrom" corrected |
+| Liu | `disease` | Table 1 legend; donor rows "none" |
+| Vallet | `diag.other` where mapped, else `diagnosis2` | diag.other used for one patient: diagnosis2 "AML", diag.other "SARCOME GRANULOCYTAIRE" -> myeloid sarcoma |
+| Jarosch, OrbergMO, Spindelboeck | rows added to `disease_labels` | not yet wired into `harmonize_all()` |
+
+### Decisions taken along the way
+
+- Modern names for equivalent old terms: HD / "Hodgkin's disease" -> Hodgkin
+  lymphoma; MPS (myeloproliferative syndrome) -> myeloproliferative neoplasm;
+  MDS/MPS -> myelodysplastic/myeloproliferative neoplasm.
+- Fujimoto "MDS/MPN" is a category (12 of 46 patients, 26%), so it becomes
+  "myelodysplastic syndrome or myeloproliferative neoplasm", not the MDS/MPN
+  overlap neoplasm that Jarosch and OrbergMO "MDS/MPN" mean.
+- Artacho "MM" keeps the paper's wider category: "multiple myeloma or other
+  plasma cell disorder".
+- Vallet "Dual Hemopathy" is spelled out from diag.other: "chronic
+  myelomonocytic leukemia with T-lymphoblastic lymphoma".
+- Judgement calls Sophie may want to revisit: Ingham "cALL (pre-B)" -> "common
+  (pre-B) acute lymphoblastic leukemia"; "ALL, null cell (early pre-B)" ->
+  "pro-B (null cell) acute lymphoblastic leukemia"; Spindelboeck "Secondary
+  AML/MDS" -> "secondary acute myeloid leukemia following myelodysplastic
+  syndrome"; OrbergMO "OMF" -> primary myelofibrosis, "OMF nach ET" ->
+  post-essential thrombocythemia myelofibrosis.
+- `build_qa()` now receives all six raw tables (was Ingham and Liu only) so it
+  can list unmapped source labels.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the six real `*_meta_qiime.tsv` files (Fujimoto TSV as regenerated
+2026-12-03). **ALL TESTS PASSED (0 failures), 229 checks** (216 before; 13 new
+disease checks: 9 unit, 4 end-to-end). `unmapped_disease_values` and
+`noncanonical_disease_values` are empty; every source label maps to exactly one
+harmonized value; the only sample without a disease is Ingham ERR2666947 (the
+blank extraction control). Distinct harmonized values per study (patients):
+Artacho 12, DAmico 9, Fujimoto 4, Ingham 16, Liu 9 + "none" for donors,
+Vallet 12.
+
+**Workbook edits still owed.**
+- `Canonical_Schema`, row `disease`: definition becomes "each study's own
+  diagnosis spelled out in English; no cross-study grouping"; value set is
+  `disease_labels$disease` plus "none".
+- `Value_Map`: replace the disease rows with the `disease_labels` table (all
+  nine studies).
+- `Harmonization_Summary`: disease rule for each of the six round 1 studies.

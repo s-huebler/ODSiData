@@ -306,71 +306,174 @@ harmonize_timepoint <- function(day) {
   )
 }
 
-# Shared detailed disease vocabulary. Unknown source labels are retained in
-# lower case and are surfaced by the QA table noncanonical_disease_values.
-harmonize_disease <- function(x, donor = FALSE) {
-  raw <- clean_chr(x)
-  key <- str_to_upper(raw)
-  donor <- replace(as.logical(donor), is.na(donor), FALSE)
+# -----------------------------------------------------------------------------
+# disease
+#
+# Each study's own diagnosis label, spelled out in English with its most common
+# interpretation and with spelling mistakes corrected. There is NO grouping
+# across studies: "ALL, T-cell" stays "T-cell acute lymphoblastic leukemia" and
+# Fujimoto's broad "AL" stays "acute leukemia", so that groupings can be chosen
+# later with clinical input (decided with Sophie 2026-12-04; replaces the
+# earlier shared vocabulary of 28 grouped values).
+#
+# disease_labels is the complete crosswalk: one row per study and exact source
+# label (after clean_chr(), with the invisible U+200E mark removed). A source
+# label without a row returns NA and is listed by the QA table
+# unmapped_disease_values, so a new label can never pass through silently.
+# Abbreviation keys come from each paper (cited in the note column); the
+# round 2 rows (jarosch, orbergmo, spindelboeck) are ready for when those
+# studies are wired in.
+#
+# Source columns: Artacho Disease; DAmico Diagnosis; Fujimoto Disease; Ingham
+# disease; Liu disease (donor rows -> "none"); Vallet diagnosis2, falling back
+# to the French free text diag.other where diagnosis2 is blank.
+# -----------------------------------------------------------------------------
+disease_labels <- tribble(
+  ~study,         ~source,                                   ~disease,                                                              ~note,
+  # Artacho: Table S1 footnote (b) gives every abbreviation.
+  "artacho",      "ALL",                                     "acute lymphoblastic leukemia",                                        "",
+  "artacho",      "AML",                                     "acute myeloid leukemia",                                              "",
+  "artacho",      "BMA",                                     "bone marrow aplasia",                                                 "S1 (b): bone marrow aplasia",
+  "artacho",      "CML",                                     "chronic myeloid leukemia",                                            "",
+  "artacho",      "HD",                                      "Hodgkin lymphoma",                                                    "S1 (b): Hodgkin's Disease",
+  "artacho",      "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "artacho",      "MDS/MPS",                                 "myelodysplastic/myeloproliferative neoplasm",                         "S1 (b): combined myelodysplastic/myeloproliferative syndrome",
+  "artacho",      "MM",                                      "multiple myeloma or other plasma cell disorder",                      "S1 (b): Multiple Myeloma & Plasma cell disorders",
+  "artacho",      "MPS",                                     "myeloproliferative neoplasm",                                         "S1 (b): myeloproliferative syndromes",
+  "artacho",      "NHL",                                     "non-Hodgkin lymphoma",                                                "",
+  "artacho",      "OAL",                                     "other acute leukemia",                                                "S1 (b): other acute leukemias",
+  "artacho",      "SAL",                                     "secondary acute leukemia",                                            "S1 (b)",
+  # DAmico: Supplementary Table 2.
+  "damico",       "ALL B",                                   "B-cell acute lymphoblastic leukemia",                                 "",
+  "damico",       "ALL T",                                   "T-cell acute lymphoblastic leukemia",                                 "",
+  "damico",       "AML",                                     "acute myeloid leukemia",                                              "",
+  "damico",       "CGD",                                     "chronic granulomatous disease",                                       "",
+  "damico",       "HLH",                                     "hemophagocytic lymphohistiocytosis",                                  "",
+  "damico",       "JMML",                                    "juvenile myelomonocytic leukemia",                                    "",
+  "damico",       "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "damico",       "RCC",                                     "refractory cytopenia of childhood",                                   "supplement spells it out",
+  "damico",       "TM",                                      "thalassemia major",                                                   "",
+  # Fujimoto: Supplementary Table 1 categories (broad by design).
+  "fujimoto",     "AL",                                      "acute leukemia",                                                      "Supp. Table 1: acute leukaemia",
+  "fujimoto",     "Lymphoma",                                "malignant lymphoma",                                                  "Supp. Table 1",
+  "fujimoto",     "MDS/MPN",                                 "myelodysplastic syndrome or myeloproliferative neoplasm",             "a category (26% of patients), not the MDS/MPN overlap",
+  "fujimoto",     "Other disease",                           "other disease",                                                       "Supp. Table 1",
+  # Ingham: IBMTR disease names.
+  "ingham",       "ALL, T-cell",                                              "T-cell acute lymphoblastic leukemia",                 "",
+  "ingham",       "ALL, null cell (early pre-B)",                             "pro-B (null cell) acute lymphoblastic leukemia",      "",
+  "ingham",       "cALL (pre-B)",                                             "common (pre-B) acute lymphoblastic leukemia",         "",
+  "ingham",       "AML or ANLL, not otherwise specified",                     "acute myeloid leukemia, not otherwise specified",     "",
+  "ingham",       "AMML, M4 myelomonocytic",                                  "acute myelomonocytic leukemia (FAB M4)",              "",
+  "ingham",       "JMML (Juv CML) (Ph neg.)",                                 "juvenile myelomonocytic leukemia",                    "",
+  "ingham",       "MDS, Myelodysplastic disorder unspec",                     "myelodysplastic syndrome, unspecified",               "",
+  "ingham",       "NHL, diffuse large cell",                                  "diffuse large cell non-Hodgkin lymphoma",             "",
+  "ingham",       "Precurser T-lymphoblastic lymphoma/leukemia",              "precursor T-lymphoblastic lymphoma/leukemia",         "spelling corrected (Precurser)",
+  "ingham",       "Unspecified leukemia",                                     "leukemia, unspecified",                               "",
+  "ingham",       "Severe aplastic anemia",                                   "severe aplastic anemia",                              "",
+  "ingham",       "Absence of T and B cells (SCID)",                          "severe combined immunodeficiency (T-B- SCID)",        "",
+  "ingham",       "CD40 ligand deficiency (Hyper-IgM syndrome)",              "CD40 ligand deficiency (hyper-IgM syndrome)",         "",
+  "ingham",       "Fam. erythrophagocytic lymphohistiocytosis (HLH, FEL)",    "familial hemophagocytic lymphohistiocytosis",         "",
+  "ingham",       "Hurler syndrom (IH)",                                      "Hurler syndrome (mucopolysaccharidosis type IH)",     "spelling corrected (syndrom)",
+  "ingham",       "Osteopetrosis (malignant inf osteopetrosis)",              "malignant infantile osteopetrosis",                   "",
+  # Liu: Table 1 legend.
+  "liu",          "AA",                                      "aplastic anemia",                                                     "",
+  "liu",          "ALL",                                     "acute lymphoblastic leukemia",                                        "",
+  "liu",          "AML",                                     "acute myeloid leukemia",                                              "",
+  "liu",          "CLL",                                     "chronic lymphocytic leukemia",                                        "",
+  "liu",          "CML",                                     "chronic myeloid leukemia",                                            "",
+  "liu",          "HD",                                      "Hodgkin lymphoma",                                                    "Table 1: Hodgkin's lymphoma",
+  "liu",          "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "liu",          "NHL",                                     "non-Hodgkin lymphoma",                                                "",
+  "liu",          "TCL",                                     "T-cell leukemia/lymphoma",                                            "Table 1 legend",
+  # Vallet: diagnosis2, plus the one more specific diag.other (French) value.
+  "vallet",       "ALL",                                     "acute lymphoblastic leukemia",                                        "",
+  "vallet",       "AML",                                     "acute myeloid leukemia",                                              "",
+  "vallet",       "Biphenotypic leukemia",                   "biphenotypic acute leukemia",                                         "diag.other: LEUCEMIE AIGUE BIPHENOTYPIQUE",
+  "vallet",       "CLL",                                     "chronic lymphocytic leukemia",                                        "",
+  "vallet",       "CML",                                     "chronic myeloid leukemia",                                            "",
+  "vallet",       "CMML",                                    "chronic myelomonocytic leukemia",                                     "",
+  "vallet",       "Dual Hemopathy",                          "chronic myelomonocytic leukemia with T-lymphoblastic lymphoma",       "diag.other: LMMC associee a un lymphome lymphoblastique T",
+  "vallet",       "Hodgkin",                                 "Hodgkin lymphoma",                                                    "",
+  "vallet",       "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "vallet",       "Myelofibrosis",                           "myelofibrosis",                                                       "",
+  "vallet",       "NHL",                                     "non-Hodgkin lymphoma",                                                "",
+  "vallet",       "SARCOME GRANULOCYTAIRE",                  "myeloid sarcoma",                                                     "French: granulocytic sarcoma; diagnosis2 says AML",
+  # Round 2 (not yet wired into harmonize_all).
+  "jarosch",      "ALL",                                     "acute lymphoblastic leukemia",                                        "",
+  "jarosch",      "AML",                                     "acute myeloid leukemia",                                              "",
+  "jarosch",      "B-NHL",                                   "B-cell non-Hodgkin lymphoma",                                         "",
+  "jarosch",      "Hdogkin",                                 "Hodgkin lymphoma",                                                    "spelling corrected",
+  "jarosch",      "Hodgkin",                                 "Hodgkin lymphoma",                                                    "",
+  "jarosch",      "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "jarosch",      "MDS/MPN",                                 "myelodysplastic/myeloproliferative neoplasm",                         "",
+  "jarosch",      "MPN",                                     "myeloproliferative neoplasm",                                         "",
+  "jarosch",      "T-NHL",                                   "T-cell non-Hodgkin lymphoma",                                         "",
+  "orbergmo",     "ALL",                                     "acute lymphoblastic leukemia",                                        "",
+  "orbergmo",     "AML",                                     "acute myeloid leukemia",                                              "",
+  "orbergmo",     "BPDCN",                                   "blastic plasmacytoid dendritic cell neoplasm",                        "",
+  "orbergmo",     "CAEBV/Immunodeficiency",                  "chronic active Epstein-Barr virus infection / immunodeficiency",      "",
+  "orbergmo",     "CLL",                                     "chronic lymphocytic leukemia",                                        "",
+  "orbergmo",     "CML",                                     "chronic myeloid leukemia",                                            "",
+  "orbergmo",     "CMML",                                    "chronic myelomonocytic leukemia",                                     "",
+  "orbergmo",     "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "orbergmo",     "MDS/MPN",                                 "myelodysplastic/myeloproliferative neoplasm",                         "",
+  "orbergmo",     "MM",                                      "multiple myeloma",                                                    "",
+  "orbergmo",     "Myelom",                                  "multiple myeloma",                                                    "German",
+  "orbergmo",     "MPS",                                     "myeloproliferative neoplasm",                                         "myeloproliferative syndrome",
+  "orbergmo",     "Myelofibrose",                            "myelofibrosis",                                                       "German",
+  "orbergmo",     "Myelosarkom",                             "myeloid sarcoma",                                                     "German",
+  "orbergmo",     "NHL",                                     "non-Hodgkin lymphoma",                                                "",
+  "orbergmo",     "OMF",                                     "primary myelofibrosis",                                               "German Osteomyelofibrose",
+  "orbergmo",     "OMF nach ET",                             "post-essential thrombocythemia myelofibrosis",                        "German: OMF after ET",
+  "orbergmo",     "T-NHL",                                   "T-cell non-Hodgkin lymphoma",                                         "",
+  "orbergmo",     "T-PLL",                                   "T-cell prolymphocytic leukemia",                                      "",
+  "orbergmo",     "sAA",                                     "severe aplastic anemia",                                              "",
+  "spindelboeck", "AML",                                     "acute myeloid leukemia",                                              "",
+  "spindelboeck", "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "spindelboeck", "Multiple myeloma",                        "multiple myeloma",                                                    "",
+  "spindelboeck", "PMF",                                     "primary myelofibrosis",                                               "Supp. Table 1 abbreviations",
+  "spindelboeck", "Secondary AML/MDS",                       "secondary acute myeloid leukemia following myelodysplastic syndrome", ""
+)
 
-  case_when(
-    donor ~ "none",
-    is.na(raw) ~ NA_character_,
+# Source column(s) for each study. With several columns, an earlier column is
+# used only where its value has a row in disease_labels; the LAST column is the
+# main source and is used otherwise, so its unmapped values still reach QA.
+# Vallet: the French free text diag.other is used only where it is more
+# specific than diagnosis2 and mapped (one patient: diagnosis2 "AML",
+# diag.other "SARCOME GRANULOCYTAIRE" -> myeloid sarcoma).
+disease_source_columns <- list(
+  artacho  = "Disease",
+  damico   = "Diagnosis",
+  fujimoto = "Disease",
+  ingham   = "disease",
+  liu      = "disease",
+  vallet   = c("diag.other", "diagnosis2")
+)
 
-    (str_detect(key, "MDS\\s*/\\s*(MPN|MPS)") |
-      str_detect(key, "MYELODYSPLASTIC.*MYELOPROLIFERATIVE")) ~
-      "myelodysplastic/myeloproliferative neoplasm",
-    str_detect(key, "BIPHENOTYPIC") ~ "biphenotypic acute leukemia",
-    str_detect(key, "DUAL HEMOPATHY") ~ "dual hematologic malignancy",
-    str_detect(key, "MYELOFIBROSIS") ~ "myelofibrosis",
+# Cleaned lookup key: clean_chr() plus removal of the invisible U+200E mark.
+disease_source_key <- function(x) {
+  str_squish(str_remove_all(clean_chr(x), "‎"))
+}
 
-    key == "JMML" ~ "juvenile myelomonocytic leukemia",
-    key == "CMML" | str_detect(key, "CHRONIC MYELOMONOCYTIC") ~
-      "chronic myelomonocytic leukemia",
-    key == "TCL" ~ "T-cell leukemia/lymphoma",
+# The study's source key for every row of df.
+disease_source_key_for <- function(df, study) {
+  cols <- disease_source_columns[[study]]
+  known <- disease_labels$source[disease_labels$study == study]
+  keys <- lapply(cols, function(col) {
+    if (col %in% names(df)) disease_source_key(df[[col]]) else rep(NA_character_, nrow(df))
+  })
+  n <- length(keys)
+  # Earlier columns count only where mapped; the last column always counts.
+  keys[-n] <- lapply(keys[-n], function(k) if_else(k %in% known, k, NA_character_))
+  Reduce(coalesce, keys)
+}
 
-    key == "SAL" ~ "secondary acute leukemia",
-    key == "OAL" ~ "other acute leukemia",
-    key == "AL" ~ "acute leukemia, not otherwise specified",
-
-    str_detect(key, "\\bAMML\\b|\\bAML\\b|\\bANLL\\b|ACUTE MYELOID|ACUTE MYELOMONOCYTIC") ~
-      "acute myeloid leukemia",
-    str_detect(key, "\\bC?ALL\\b|ACUTE LYMPHOBLASTIC") ~
-      "acute lymphoblastic leukemia",
-
-    key == "CML" | str_detect(key, "CHRONIC MYELOID") ~
-      "chronic myeloid leukemia",
-    key == "CLL" | str_detect(key, "CHRONIC LYMPHOCYTIC") ~
-      "chronic lymphocytic leukemia",
-
-    key == "RCC" | str_detect(key, "REFRACTORY CYTOPENIA") ~
-      "refractory cytopenia of childhood",
-    key == "MDS" | str_detect(key, "MYELODYSPLASTIC") ~
-      "myelodysplastic syndrome",
-    key %in% c("MPS", "MPN") | str_detect(key, "MYELOPROLIFERATIVE") ~
-      "myeloproliferative neoplasm",
-
-    key == "NHL" | str_detect(key, "NON[- ]HODGKIN") ~
-      "non-Hodgkin lymphoma",
-    key == "HD" | str_detect(key, "HODGKIN") ~ "Hodgkin lymphoma",
-    key == "LYMPHOMA" ~ "lymphoma, not otherwise specified",
-
-    key == "MM" | str_detect(key, "MULTIPLE MYELOMA") ~ "multiple myeloma",
-    key %in% c("AA", "BMA") | str_detect(key, "APLASTIC ANEMIA|BONE MARROW APLASIA") ~
-      "aplastic anemia",
-
-    key == "CGD" | str_detect(key, "CHRONIC GRANULOMATOUS") ~
-      "chronic granulomatous disease",
-    key == "SCID" | str_detect(key, "SCID|ABSENCE OF T AND B CELLS") ~
-      "severe combined immunodeficiency",
-    key == "HLH" | str_detect(key, "LYMPHOHISTIOCYT|ERYTHROPHAGOCYT") ~
-      "hemophagocytic lymphohistiocytosis",
-    key == "TM" | str_detect(key, "THALASSEMIA") ~ "thalassemia major",
-
-    key %in% c("OTHER DISEASE", "OTHER MALIGNANCIES") ~
-      "other hematologic disease",
-    TRUE ~ str_to_lower(raw)
-  )
+harmonize_disease <- function(key, study, donor = FALSE) {
+  map <- disease_labels[disease_labels$study == study, ]
+  out <- map$disease[match(key, map$source)]
+  donor <- rep_len(replace(as.logical(donor), is.na(donor), FALSE), length(out))
+  out[donor] <- "none"
+  out
 }
 
 # Canonical vocabulary for conditioning intensity.
@@ -543,7 +646,7 @@ harmonize_artacho <- function(df, person_crosswalk) {
       timepoint = harmonize_timepoint(sample_day),
       sex = harmonize_sex(.data[["Gender"]]),
       age = as_num(.data[["Age"]]),
-      disease = harmonize_disease(.data[["Disease"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "artacho"), "artacho"),
       nutrition = nutrition_artacho,
       transplant_type = transplant_type_artacho,
       transplant_date = transplant_date,
@@ -662,7 +765,7 @@ harmonize_damico <- function(df, person_crosswalk) {
       timepoint = harmonize_timepoint(sample_day),
       sex = harmonize_sex(.data[["Sex"]]),
       age = as_num(.data[["Age"]]),
-      disease = harmonize_disease(.data[["Diagnosis"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "damico"), "damico"),
       nutrition = nutrition_damico,
       transplant_type = transplant_type_damico,
       sample_day_rel_transplant = sample_day,
@@ -780,7 +883,7 @@ harmonize_fujimoto <- function(df, person_crosswalk) {
       timepoint = sample_timepoint,
       sex = harmonize_sex(.data[["Sex"]]),
       age = as_num(.data[["Age"]]),
-      disease = harmonize_disease(.data[["Disease"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "fujimoto"), "fujimoto"),
       transplant_type = transplant_type_fujimoto,
       sample_day_rel_transplant = sample_day,
       conditioning_intensity = intensity_fujimoto,
@@ -916,7 +1019,7 @@ harmonize_ingham <- function(df, person_crosswalk) {
       timepoint = harmonize_timepoint(sample_day),
       sex = harmonize_sex(.data[["sex"]]),
       age = as_num(.data[["age"]]),
-      disease = harmonize_disease(.data[["disease"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "ingham"), "ingham"),
       transplant_type = transplant_type_ingham,
       transplant_date = transplant_date_parsed,
       sample_date = parse_date_flexible(.data[["sampling_date"]]),
@@ -1226,7 +1329,7 @@ harmonize_liu <- function(df, person_crosswalk) {
       timepoint = "pre-conditioning",
       sex = harmonize_sex(.data[["sex"]]),
       age = if_else(donor, NA_real_, as_num(.data[["age"]])),
-      disease = harmonize_disease(.data[["disease"]], donor = donor),
+      disease = harmonize_disease(disease_source_key_for(df, "liu"), "liu", donor = donor),
       transplant_type = transplant_type_liu,
       conditioning_intensity = intensity_liu,
       conditioning_regimen = liu_regimen,
@@ -1427,7 +1530,7 @@ harmonize_vallet <- function(df, person_crosswalk) {
       timepoint = sample_timepoint,
       sex = harmonize_sex(.data[["gender"]]),
       age = as_num(.data[["age"]]),
-      disease = harmonize_disease(.data[["diagnosis2"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "vallet"), "vallet"),
       nutrition = nutrition_vallet,
       transplant_type = transplant_type_vallet,
       transplant_date = transplant_date,
@@ -1473,36 +1576,8 @@ harmonize_vallet <- function(df, person_crosswalk) {
   out
 }
 
-canonical_disease_values <- c(
-  "none",
-  "acute lymphoblastic leukemia",
-  "acute myeloid leukemia",
-  "acute leukemia, not otherwise specified",
-  "secondary acute leukemia",
-  "other acute leukemia",
-  "biphenotypic acute leukemia",
-  "chronic myeloid leukemia",
-  "chronic lymphocytic leukemia",
-  "juvenile myelomonocytic leukemia",
-  "chronic myelomonocytic leukemia",
-  "T-cell leukemia/lymphoma",
-  "myelodysplastic syndrome",
-  "myelodysplastic/myeloproliferative neoplasm",
-  "myeloproliferative neoplasm",
-  "myelofibrosis",
-  "non-Hodgkin lymphoma",
-  "Hodgkin lymphoma",
-  "lymphoma, not otherwise specified",
-  "multiple myeloma",
-  "aplastic anemia",
-  "refractory cytopenia of childhood",
-  "chronic granulomatous disease",
-  "severe combined immunodeficiency",
-  "hemophagocytic lymphohistiocytosis",
-  "thalassemia major",
-  "dual hematologic malignancy",
-  "other hematologic disease"
-)
+# Every harmonized disease value: the spelled-out labels plus "none" (donors).
+canonical_disease_values <- c("none", unique(disease_labels$disease))
 
 build_qa <- function(metadata, raw = list()) {
   duplicate_sample_ids <- metadata %>%
@@ -1634,6 +1709,21 @@ build_qa <- function(metadata, raw = list()) {
       n_cni_missing = sum(is.na(gvhd_prophylaxis_cni)),
       .groups = "drop"
     )
+
+  # Source labels with no row in disease_labels (harmonized to NA). Empty when
+  # every label in the data is mapped.
+  unmapped_disease_values <- imap_dfr(raw, function(src, study_key) {
+    if (is.null(src) || !study_key %in% names(disease_source_columns)) return(NULL)
+    keys <- disease_source_key_for(src, study_key)
+    known <- disease_labels$source[disease_labels$study == study_key]
+    tibble(study = study_labels[[study_key]], source = keys) %>%
+      filter(!is.na(source), !source %in% known) %>%
+      count(study, source, name = "n_samples")
+  })
+  if (nrow(unmapped_disease_values) == 0) {
+    unmapped_disease_values <- tibble(study = character(), source = character(),
+                                      n_samples = integer())
+  }
 
   noncanonical_disease_values <- metadata %>%
     distinct(study, disease) %>%
@@ -1827,6 +1917,7 @@ build_qa <- function(metadata, raw = list()) {
     noncanonical_gvhd_prophylaxis_cni_values = noncanonical_gvhd_prophylaxis_cni_values,
     gvhd_prophylaxis_coverage = gvhd_prophylaxis_coverage,
     noncanonical_disease_values = noncanonical_disease_values,
+    unmapped_disease_values = unmapped_disease_values,
     noncanonical_nutrition_values = noncanonical_nutrition_values,
     noncanonical_transplant_type_values = noncanonical_transplant_type_values,
     invalid_binary_values = invalid_binary_values,
@@ -1896,7 +1987,10 @@ harmonize_all <- function(
   ) %>%
     select(all_of(target_cols))
 
-  qa <- build_qa(metadata, raw = list(ingham = ingham_raw, liu = liu_raw))
+  qa <- build_qa(metadata, raw = list(
+    artacho = artacho_raw, damico = damico_raw, fujimoto = fujimoto_raw,
+    ingham = ingham_raw, liu = liu_raw, vallet = vallet_raw
+  ))
 
   if (nrow(qa$duplicate_sample_ids) > 0) {
     stop("Duplicate sample-id values found after harmonization.", call. = FALSE)

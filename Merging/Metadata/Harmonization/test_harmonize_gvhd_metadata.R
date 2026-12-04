@@ -129,6 +129,41 @@ check("secondary outcomes appear at end of target_cols in correct order",
 # =============================================================================
 # Part 2: end-to-end against the real metadata
 # =============================================================================
+
+# --- disease: per-study spelled-out labels (2026-12-04) ----------------------
+cat("\n--- disease ---\n")
+check("disease_labels has one row per study and source label",
+      !any(duplicated(disease_labels[, c("study", "source")])))
+check("disease_labels has no empty harmonized value",
+      all(!is.na(disease_labels$disease) & nzchar(disease_labels$disease)))
+check("harmonize_disease spells out a study's abbreviation",
+      identical(harmonize_disease(c("ALL B", "RCC"), "damico"),
+                c("B-cell acute lymphoblastic leukemia",
+                  "refractory cytopenia of childhood")))
+check("the same abbreviation follows its own study's key",
+      identical(harmonize_disease("MDS/MPN", "fujimoto"),
+                "myelodysplastic syndrome or myeloproliferative neoplasm") &&
+        identical(harmonize_disease("MDS/MPN", "jarosch"),
+                  "myelodysplastic/myeloproliferative neoplasm"))
+check("spelling mistakes are corrected",
+      identical(harmonize_disease("Hdogkin", "jarosch"), "Hodgkin lymphoma") &&
+        identical(harmonize_disease("Hurler syndrom (IH)", "ingham"),
+                  "Hurler syndrome (mucopolysaccharidosis type IH)"))
+check("an unmapped label returns NA, never the raw text",
+      is.na(harmonize_disease("Not a disease", "artacho")))
+check("donor rows return none",
+      identical(harmonize_disease(c("AML", NA), "liu", donor = c(FALSE, TRUE)),
+                c("acute myeloid leukemia", "none")))
+check("disease_source_key strips the invisible U+200E mark and spaces",
+      identical(disease_source_key(" MDS\u200e/MPN "), "MDS/MPN"))
+check("Vallet uses diag.other only where it is mapped",
+      identical(disease_source_key_for(
+        tibble(diagnosis2 = c("AML", "CMML", NA),
+               `diag.other` = c("SARCOME GRANULOCYTAIRE",
+                                "LEUCEMIE MYELOMONOCYTAIRE CHRONIQUE", NA)),
+        "vallet"),
+        c("SARCOME GRANULOCYTAIRE", "CMML", NA)))
+
 cat("\n=== Part 2: end-to-end on real metadata ===\n")
 
 root <- Sys.getenv("ODSI_ROOT", unset = ".")
@@ -181,6 +216,25 @@ if (!all(file.exists(full))) {
         })
 
   check("column order matches target_cols", identical(names(md), target_cols))
+
+  # --- disease: every source label mapped, one value per label ----------------
+  check("QA unmapped_disease_values is empty", nrow(qa$unmapped_disease_values) == 0)
+  if (nrow(qa$unmapped_disease_values) > 0) print(as.data.frame(qa$unmapped_disease_values))
+  check("QA noncanonical_disease_values is empty", nrow(qa$noncanonical_disease_values) == 0)
+  check("only the metadata-less Ingham run has no disease",
+        all(is.na(md$person[is.na(md$disease)])) && sum(is.na(md$disease)) == 1)
+  disease_xtab <- bind_rows(lapply(names(disease_source_columns), function(k) {
+    tibble(study = study_labels[[k]],
+           `sample-id` = as.character(ensure_sample_id(raw[[k]])[["sample-id"]]),
+           source = disease_source_key_for(raw[[k]], k))
+  })) %>%
+    inner_join(md %>% select(`sample-id`, disease), by = "sample-id") %>%
+    filter(!is.na(source)) %>%
+    distinct(study, source, disease)
+  check("each study's source label maps to exactly one harmonized value",
+        !any(duplicated(disease_xtab[, c("study", "source")])))
+  cat("  disease cross-tab (study / source -> harmonized):\n")
+  print(as.data.frame(arrange(disease_xtab, study, source)), row.names = FALSE)
 
   # --- Fujimoto: composite organ labels split correctly ----------------------
   fm <- md[md$study == study_labels[["fujimoto"]], ]
