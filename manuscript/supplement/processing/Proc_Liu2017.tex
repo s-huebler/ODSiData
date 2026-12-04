@@ -1,0 +1,24 @@
+% =====================================================================
+% supplement/processing/Proc_Liu2017.tex
+% Per-study sequence processing notes for Liu2017.
+% Inserted with \input{supplement/processing/Proc_Liu2017} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Fetch:} ENA reads were fetched from European Nucleotide Archive ERP017899
+\begin{itemize}
+    \item R1 and R2 reads were uploaded separately. Preprocessing was done to determine which read was which orientation. As only the V4 region was sampled, foreward reads carried the full length of the sample, and only forward reads were kept. 
+\end{itemize}
+\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences. 
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers
+  \begin{itemize}
+  \item Forward primer (534F/515F Fwd): GTGCCAGCMGCCGCGGTAA
+  \item Reverse primer (806R Rev): GGACTACHVGGGTWTCTAAT
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-single} was used.  
+  \begin{itemize}
+  \item \texttt{--p-trunc-len}: 230
+  \item \texttt{--p-max-ee}: 2
+  \end{itemize}
+\end{itemize}

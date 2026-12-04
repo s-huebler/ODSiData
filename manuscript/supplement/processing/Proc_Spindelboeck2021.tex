@@ -1,0 +1,24 @@
+% =====================================================================
+% supplement/processing/Proc_Spindelboeck2021.tex
+% Per-study sequence processing notes for Spindelboeck2021.
+% Inserted with \input{supplement/processing/Proc_Spindelboeck2021} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+
+\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJEB39834}.
+\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers.
+  \begin{itemize}
+  \item Forward primer (515-S3 Fwd): \texttt{TGCCAGCAGCCGCGGTAA}
+  \item Reverse primer (806-S2 Rev): \texttt{GGACTACCAGGGTATCTAAT}
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
+  \begin{itemize}
+  \item \texttt{--p-trunc-len}: 257
+  \item \texttt{--p-trim-left}: 0
+  \item \texttt{--p-max-ee}: 2
+  \item \texttt{--p-trunc-q}: 2
+  \end{itemize}
+\end{itemize}

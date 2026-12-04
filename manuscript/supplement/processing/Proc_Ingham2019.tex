@@ -1,0 +1,26 @@
+% =====================================================================
+% supplement/processing/Proc_Ingham2019.tex
+% Per-study sequence processing notes for Ingham2019.
+% Inserted with \input{supplement/processing/Proc_Ingham2019} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB25221}. This study is 454 pyrosequencing data with several ENA/\texttt{fasterq-dump} quirks (a byte-identical duplicate file per run, mixed forward/reverse orientation tagged in the read name, and a retained 3' reverse primer plus technical tail), so a mandatory local cleanup step runs on the raw fetch output before import.
+  \begin{itemize}
+  \item \texttt{chpc/lib/prep\_ingham\_454.sh} normalizes each run: it drops the duplicate \texttt{\_2} file, pools the \texttt{\_1} and bare FASTQ, trims the retained 3' reverse-primer sequence and 454 technical tail with cutadapt (offering revcomp(926R) and revcomp(519F) as alternative 3' adapters so each read is trimmed in point native orientation, keeping untrimmed reads), reverse-complements reads tagged \texttt{.R2\_} in the read name so all reads end up forward-oriented (519F$\rightarrow$926R), deduplicates by read ID, and writes one clean, primer-free, single-orientation FASTQ per run (archiving the raw inputs to \texttt{RawData/\_raw454/}).
+  \end{itemize}
+\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
+\item \textbf{Trim:} Primers were already removed by \texttt{prep\_ingham\_454.sh} at the fetch step above, so the standard QIIME 2 cutadapt 'trim' stage is a no-op for this study.
+  \begin{itemize}
+  \item Forward primer (519F): \texttt{CAGCAGCCGCGGTAATAC}
+  \item Reverse primer (926R): \texttt{CCGTCAATTCCTTTGAGTTT}
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
+  \begin{itemize}
+  \item \texttt{--p-trim-left}: 0
+  \item \texttt{--p-trunc-len}: 368
+  \item \texttt{--p-max-ee}: 2.0
+  \item \texttt{--p-trunc-q}: 2
+  \end{itemize}
+\end{itemize}

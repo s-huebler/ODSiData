@@ -1,0 +1,45 @@
+% =====================================================================
+% tables/Tab_StudySummary.tex
+% Table: study-level summary of the analytic cohort (longtblr). Manuscript.tex wraps it in landscape; AnalysisSubCohort.tex prints it portrait.
+% Label: tab:study_summary
+% Inserted with \input{tables/Tab_StudySummary} by: Manuscript.tex, AnalysisSubCohort.tex
+% Needs from the host preamble: tabularray, \refcell, \cite
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+% =====================================================================
+% TABLE 1 — Study-level summary
+% Columns: Reference | Microbiome Cohort | Study design | Main results
+% Reference cell (rightmost) stacks: cohort name + \cite, BioProject underneath.
+% Data cells left as \tbd — fill in paper-by-paper.
+% =====================================================================
+\begin{longtblr}[
+  caption = {Human studies of the association between the gut microbiota and GVHD with publicly available 16S sequencing and clinical metadata included in the analytic sub-cohort.},
+  label = {tab:study_summary},
+]{
+  width = \linewidth,
+  colspec = {Q[l,m,0.15\linewidth] Q[l,m,0.15\linewidth] Q[l,m,0.30\linewidth] Q[l,m,0.36\linewidth] },
+  row{1} = {font=\bfseries}, % Bold header row
+  hline{1,2,Z} = {0.8pt},    % Rules at top, below header, and bottom
+  cells = {font=\small},
+  column{4} = {font=\footnotesize}, % Results column smaller
+  rowhead = 1
+}
+
+Reference & Microbiome Cohort & Study design & Main results  \\
+\refcell{Artacho2024}{artacho2024multimodal-9e5}{PRJNA1088414} & 105 adults undergoing allo-SCT & Longitudinal multi-omics cohort comparing stool collected shortly before stem-cell infusion and around engraftment, before GVHD onset, to identify taxonomic, functional, metabolomic, and bacterial-metabolite changes associated with allo-HSCT and subsequent moderate-to-severe acute GVHD. & Allo-HSCT was followed by reduced microbiota diversity, depletion of Clostridiales and short-chain fatty acids, and expansion of \textit{Staphylococcus}. Patients who later developed moderate-to-severe acute GVHD showed greater depletion of specific Clostridiales taxa, greater expansion of \textit{Enterococcus faecium} and \textit{Parabacteroides}, and more pronounced disruption of microbiome-encoded functions, metabolites, and bacterial-metabolite interactions.  \\
+\refcell{DAmico2019}{.}{PRJNA592853} & 20 children undergoing allo-SCT & Longitudinal cohort examining whether enteral or parenteral nutrition affects gut microbiome recovery after allo-SCT.  & Both nutritional groups experienced early microbiome disruption, but only patients receiving enteral nutrition recovered pre-HSCT-like diversity, community composition, and short-chain fatty acid production. Parenteral nutrition was associated with persistent dysbiosis and all documented bloodstream infections. Acute GVHD occurred at a similar frequency in both groups, and the study did not establish that enteral nutrition reduced aGVHD incidence. \\ % TODO: add DAmico2019 to references.bib
+\refcell{Fujimoto2024}{Fujimoto2024}{PRJNA1109929} & 45 adults undergoing allo-SCT & Prospective longitudinal observational cohort with serial stool 16S profiling, enterococcal culture, and isolate whole-genome and prophage analysis, followed by recombinant production and in vitro and gnotobiotic mouse testing of an \textit{E. faecalis}-specific phage-derived endolysin.  & \textit{Enterococcus} domination was common during allo-HCT, and fecal cytolysin positivity among Enterococcus-dominated cases was associated with aGVHD. A phage-derived endolysin selectively targeted biofilm-forming \textit{E. faecalis} and improved survival in preclinical aGVHD mouse models. \\
+\refcell{Ingham2019}{ingham2019specific-2d2}{PRJEB25221} & 30 children undergoing allo-SCT & Prospective longitudinal cohort investigating exploratory high dimensional clustering of the gut microbiome, immune markers, and clinical outcomes.    &  Severe GVHD and death were associated with a lack of commensal bacteria like \textit{Clostridiales}, high plasma hBD2 levels post-transplant, and increased \textit{Lactobacillaceae} at all time points. NK and B cell reconstitution was associated with mild to no GVHD and better survival, and was associated with high abundance of obligate anaerobes.  \\
+\refcell{Jarosch2023}{jarosch2023multimodal-0f7}{PRJEB60178} & 46 adults who underwent allo-SCT & Longitudinal multi-modal analysis relating the gut microbiome, immune cell function, and GVHD.  & Broad-spectrum antibiotic exposure was associated with lower microbial diversity and fewer, less suppressive intestinal Tregs. SCFA-producing taxa, particularly Clostridia and Bacteroidia, were associated with suppressive Treg phenotypes, while severe GI-GVHD was associated with persistent, clonally expanded activated CD8 T cells. Overall microbial community composition did not separate according to GI-GVHD severity.  \\
+\refcell{Liu2017}{Liu2017}{PRJEB16057} & 57 adults undergoing allo-SCT; 22 healthy SCT donors & Prospective cohort examining allo-SCT recipient and paired sibling-donor gut microbiota, at the time of pre-conditioning, in relation to GI-GVHD and mortality. & Recipients had lower baseline diversity and different composition than healthy donors. Lower recipient diversity was associated with higher overall mortality but not GI-GVHD. Donor-recipient dissimilarity was not associated with GI-GVHD, whereas higher donor diversity was associated with lower GI-GVHD odds.  \\
+\refcell{Simms-Waldrip2017}{.}{PRJNA283642} & 8 children undergoing allo-SCT & Prospective study characterizing the gut microbiome after allo-SCT using different assay techniques. & Patients who developed GVHD showed significant decline in anti-inflammatory \textit{Clostridia}.\\
+\refcell{Spindelboeck2021}{.}{ PRJEB39834} & 10 adults with GI-GVHD after allo-SCT, 14 healthy FMT donors & Prospective cohort of adults undergoing repeated colonoscopic FMT for severe treatment-refractory GI-GVHD after allo-SCT. &  Patients who responded to FMT with full or partial GI-GVHD remission at 90 days had longer overall and GI-GVHD-related survival. Responders developed a more donor-like microbiota, with restored diversity and enrichment of anaerobic butyrate-producing taxa. Ongoing broad-spectrum antibiotics were associated with persistent dysbiosis, failed engraftment, and non-response to FMT.  \\
+\refcell{Vallet2023}{.}{PRJNA902819}  & 55 adults undergoing allo-SCT  & Longidudinal multi-omics substudy of an RCT where stool samples were used to form bacterial enterotypes which interacted with viral and metabolic pathways and were investigated for association with receipt of the drug and allo-SCT outcomes.   & One specific enterotype was associated with greater odds of remission, and changing enterotypes generally was associated with greater odds of remission. Enterotype distribution was not associated with acute or chronic GVHD. \\ % TODO: add Vallet2023 to references.bib
+\end{longtblr}
+\vspace{2pt}
+\begin{flushleft}
+\footnotesize \textit{*Patients refers to the number of patients with 16S microbiome
+measurements included here. Main results give a brief description of the primary
+findings of the original study.}
+\end{flushleft}

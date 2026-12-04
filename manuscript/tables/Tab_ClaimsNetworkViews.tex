@@ -1,0 +1,26 @@
+% =====================================================================
+% tables/Tab_ClaimsNetworkViews.tex
+% Table: views of the claims network and the question each view addresses.
+% Label: tab:views
+% Inserted with \input{tables/Tab_ClaimsNetworkViews} by: Manuscript.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{table}[htbp]
+\centering
+\caption{Views of the claims network, the settings that produce them, and the question each view addresses.}
+\label{tab:views}
+\begin{tblr}{
+  width = \linewidth,
+  colspec = {Q[c,m,0.07\linewidth] Q[l,m,0.18\linewidth] Q[l,m,0.30\linewidth] X[l,m]},
+  row{1} = {font=\bfseries},
+  hline{1,2,Z} = {0.8pt},
+  cells = {font=\small},
+}
+Panel & View & Setting & Question addressed \\
+A & Evidence weight    & Rank set to taxonomic level of interest, all evidence types shown & Which claims rest on the most primary evidence, and how consistent is their direction? \\
+B & Conflicting claims & Taxon selected, claims table opened & Which taxa receive claims of opposing direction, and through which mechanisms? \\
+C & Translational gaps & Evidence filter set to clinical trial & Which taxa have progressed to clinical trials, and which have not? \\
+D & Source tracing     & Hover over an edge & Which primary sources underlie a frequently repeated claim? \\
+\end{tblr}
+\end{table}

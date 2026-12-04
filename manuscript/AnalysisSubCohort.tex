@@ -139,83 +139,10 @@
 %
 \section{Studies}
 
-% =====================================================================
-% TABLE 1 — Study-level summary
-% Columns: Reference | Microbiome Cohort | Study design | Main results
-% Reference cell (rightmost) stacks: cohort name + \cite, BioProject underneath.
-% Data cells left as \tbd — fill in paper-by-paper.
-% =====================================================================
-\begin{longtblr}[
-  caption = {Human studies of the association between the gut microbiota and GVHD with publicly available 16S sequencing and clinical metadata included in the analytic sub-cohort.},
-  label = {tab:study_summary},
-]{
-  width = \linewidth,
-  colspec = {Q[l,m,0.17\linewidth] Q[l,m,0.15\linewidth] Q[l,m,0.30\linewidth] Q[l,m,0.32\linewidth] },
-  row{1} = {font=\bfseries}, % Bold header row
-  hline{1,2,Z} = {0.8pt},    % Rules at top, below header, and bottom
-  cells = {font=\small},
-  column{4} = {font=\footnotesize}, % Results column smaller
-  rowhead = 1
-}
-
-Reference & Microbiome Cohort & Study design & Main results  \\
-\refcell{Artacho2024}{artacho2024multimodal-9e5}{PRJNA1088414} & 105 adults undergoing allo-SCT & Longitudinal multi-omics cohort comparing stool collected shortly before stem-cell infusion and around engraftment, before GVHD onset, to identify taxonomic, functional, metabolomic, and bacterial-metabolite changes associated with allo-HSCT and subsequent moderate-to-severe acute GVHD. & Allo-HSCT was followed by reduced microbiota diversity, depletion of Clostridiales and short-chain fatty acids, and expansion of \textit{Staphylococcus}. Patients who later developed moderate-to-severe acute GVHD showed greater depletion of specific Clostridiales taxa, greater expansion of \textit{Enterococcus faecium} and \textit{Parabacteroides}, and more pronounced disruption of microbiome-encoded functions, metabolites, and bacterial-metabolite interactions.  \\
-\refcell{DAmico2019}{.}{PRJNA592853} & 20 children undergoing allo-SCT & Longitudinal cohort examining whether enteral or parenteral nutrition affects gut microbiome recovery after allo-SCT.  & Both nutritional groups experienced early microbiome disruption, but only patients receiving enteral nutrition recovered pre-HSCT-like diversity, community composition, and short-chain fatty acid production. Parenteral nutrition was associated with persistent dysbiosis and all documented bloodstream infections. Acute GVHD occurred at a similar frequency in both groups, and the study did not establish that enteral nutrition reduced aGVHD incidence. \\ % TODO: add DAmico2019 to references.bib
-\refcell{Fujimoto2024}{Fujimoto2024}{PRJNA1109929} & 45 adults undergoing allo-SCT & Prospective longitudinal observational cohort with serial stool 16S profiling, enterococcal culture, and isolate whole-genome and prophage analysis, followed by recombinant production and in vitro and gnotobiotic mouse testing of an \textit{E. faecalis}-specific phage-derived endolysin.  & \textit{Enterococcus} domination was common during allo-HCT, and fecal cytolysin positivity among Enterococcus-dominated cases was associated with aGVHD. A phage-derived endolysin selectively targeted biofilm-forming \textit{E. faecalis} and improved survival in preclinical aGVHD mouse models. \\
-\refcell{Ingham2019}{ingham2019specific-2d2}{PRJEB25221} & 30 children undergoing allo-SCT & Prospective longitudinal cohort investigating exploratory high dimensional clustering of the gut microbiome, immune markers, and clinical outcomes.    &  Severe GVHD and death were associated with a lack of commensal bacteria like \textit{Clostridiales}, high plasma hBD2 levels post-transplant, and increased \textit{Lactobacillaceae} at all time points. NK and B cell reconstitution was associated with mild to no GVHD and better survival, and was associated with high abundance of obligate anaerobes.  \\
-\refcell{Jarosch2023}{jarosch2023multimodal-0f7}{PRJEB60178} & 46 adults who underwent allo-SCT & Longitudinal multi-modal analysis relating the gut microbiome, immune cell function, and GVHD.  & Broad-spectrum antibiotic exposure was associated with lower microbial diversity and fewer, less suppressive intestinal Tregs. SCFA-producing taxa, particularly Clostridia and Bacteroidia, were associated with suppressive Treg phenotypes, while severe GI-GVHD was associated with persistent, clonally expanded activated CD8 T cells. Overall microbial community composition did not separate according to GI-GVHD severity.  \\
-\refcell{Liu2017}{Liu2017}{PRJEB16057} & 57 adults undergoing allo-SCT; 22 healthy SCT donors & Prospective cohort examining allo-SCT recipient and paired sibling-donor gut microbiota, at the time of pre-conditioning, in relation to GI-GVHD and mortality. & Recipients had lower baseline diversity and different composition than healthy donors. Lower recipient diversity was associated with higher overall mortality but not GI-GVHD. Donor-recipient dissimilarity was not associated with GI-GVHD, whereas higher donor diversity was associated with lower GI-GVHD odds.  \\
-\refcell{Simms-Waldrip2017}{.}{PRJNA283642} & 8 children undergoing allo-SCT & Prospective study characterizing the gut microbiome after allo-SCT using different assay techniques. & Patients who developed GVHD showed significant decline in anti-inflammatory \textit{Clostridia}.\\
-\refcell{Spindelboeck2021}{.}{ PRJEB39834} & 10 adults with GI-GVHD after allo-SCT, 14 healthy FMT donors & Prospective cohort of adults undergoing repeated colonoscopic FMT for severe treatment-refractory GI-GVHD after allo-SCT. &  Patients who responded to FMT with full or partial GI-GVHD remission at 90 days had longer overall and GI-GVHD-related survival. Responders developed a more donor-like microbiota, with restored diversity and enrichment of anaerobic butyrate-producing taxa. Ongoing broad-spectrum antibiotics were associated with persistent dysbiosis, failed engraftment, and non-response to FMT.  \\
-\refcell{Vallet2023}{.}{PRJNA902819}  & 55 adults undergoing allo-SCT  & Longidudinal multi-omics substudy of an RCT where stool samples were used to form bacterial enterotypes which interacted with viral and metabolic pathways and were investigated for association with receipt of the drug and allo-SCT outcomes.   & One specific enterotype was associated with greater odds of remission, and changing enterotypes generally was associated with greater odds of remission. Enterotype distribution was not associated with acute or chronic GVHD. \\ % TODO: add Vallet2023 to references.bib
-\end{longtblr}
-\vspace{2pt}
-\begin{flushleft}
-\footnotesize \textit{*Patients refers to the number of patients with 16S microbiome
-measurements included here. Main results give a brief description of the primary
-findings of the original study.}
-\end{flushleft}
+\input{tables/Tab_StudySummary}
 
 
-% =====================================================================
-% TABLE 2 — Sample generation / sequencing characteristics
-% Columns: Reference | Platform | Region | Primers | Reads | Avg. depth
-% (Platform = Illumina/454 pyro/etc.; Region = V4, V3-V4, etc.;
-%  Reads = paired / single-end; Avg. depth = mean reads per sample.)
-% Data cells left as \tbd — fill in paper-by-paper.
-% =====================================================================
-\begin{table}[h]
-\centering
-\caption{Sample generation and 16S sequencing characteristics for each cohort.}
-\begin{tblr}{
-  width = \linewidth,
-  colspec = {Q[l,m,0.16\linewidth] Q[l,m,0.14\linewidth] Q[l,m,0.08\linewidth] Q[l,m,0.24\linewidth] Q[l,m,0.12\linewidth] Q[l,m,0.12\linewidth]},
-  row{1} = {font=\bfseries},
-  hline{1,2,Z} = {0.8pt},
-  cells = {font=\small},
-  column{1} = {font=\footnotesize},
-}
-
-Reference & Platform & Region & Primers & Reads & Avg. depth (Original/ Retained) \\
-Artacho2024 & Illumina MiSeq & V1-V3 & 341 F; 805 R & Paired-end & (15,3674.6/ \tbd) \\
-DAmico2019 & Illumina MiSeq & V3-V4 & 341 F; 785 R & Single-end pre-merged & (23,431.2/ \tbd) \\
-Fujimoto2024 & Illumina MiSeq & V3-V4 & 341 F; 785 R & Paired-end & (105,943.9/ \tbd) \\
-Ingham2019 & Roche 454 & V4-V5 &  519 F; 926 R & Single-end pyro & (8,141.5/ \tbd) \\
-Jarosch2023 & Ion Torrent & V1-V3 & S-D-Bact-0008-c-S-20 F; S-D-Bact-0517-a-A-18 R & Single-end pyro & (61,285.5/ \tbd) \\
-Liu2017 & Illumina MiSeq & V4 & 534 F; 806 R & Single-end & (288,174.7/ \tbd) \\
-Simms-Waldrip2017 & Roche 454 \& Illumina HiSeq & V4 %Need to check whether this is actually V4-V5 
-& 563 F; 926BS R & Single-end pyro \& single-end & (\tbd/ \tbd)\\
-Spindelboeck2021 & Ion Torrent  & V4 & 515-S3 F; 806-S2 R & Single-end pyro  & (91,788.4/ \tbd) \\
-Vallet2023 & Illumina MiSeq & V3-V4 & 343 F; 800R & Paired-end & (52,013.6/ \tbd) \\
-\end{tblr}
-\vspace{2pt}
-\begin{flushleft}
-\footnotesize \textit{Platform: sequencing platform (e.g.\ Illumina MiSeq, 454
-pyrosequencing). Region: 16S hypervariable region targeted (e.g.\ V4, V3--V4).
-Reads: paired-end or single-end. Avg.\ depth: mean reads per sample after
-demultiplexing (original) and after trimming and denoising (retained).}
-\end{flushleft}
-\end{table}
+\input{tables/Tab_SequencingCharacteristics}
 
 \FloatBarrier
 \newpage
@@ -265,22 +192,7 @@ Most GVHD-associated findings below refer to the change from the pre-transplant 
 \end{itemize}
 
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA1088414} (104 SRR runs).
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed paired-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The paper cites the Illumina ``16S Metagenomic Sequencing Library Prep'' protocol rather than printing primer sequences directly; the primers below are the Klindworth (2013) 341F/805R pair used by that protocol, and their lengths (17/21 nt) match the paper's reported positional trims.
-  \begin{itemize}
-  \item Forward primer (341F): \texttt{CCTACGGGNGGCWGCAG}
-  \item Reverse primer (805R): \texttt{GACTACHVGGGTATCTAATCC}
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-paired} was used.
-  \begin{itemize}
-  \item \texttt{--p-trim-left-f}: 0
-  \item \texttt{--p-trim-left-r}: 0
-  \item \texttt{--p-trunc-len-f}: 265
-  \item \texttt{--p-trunc-len-r}: 225
-  \end{itemize}
-\end{itemize}
+\input{supplement/processing/Proc_Artacho2024}
 
 
 \section{DAmico2019}
@@ -312,24 +224,8 @@ The published taxonomic analyses compared microbiome recovery between the entera
 \end{itemize}
 
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA592853}.
-  \begin{itemize}
-  \item Reads are deposited pre-joined: each run is a single, near full-length V3-V4 amplicon (341F at the 5' end, revcomp(785R) at the 3' end) rather than separate R1/R2 pairs. Splitting the reads back into paired R1/R2 for DADA2 was attempted, but the recovered reverse reads were too short to reliably overlap on the amplicon, so the reads were instead kept single-end/pre-merged and denoised with Deblur.
-  \end{itemize}
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers.
-  \begin{itemize}
-  \item Forward primer (341F): \texttt{CCTACGGGNGGCWGCAG}
-  \item Reverse primer, revcomp (785R): \texttt{GGATTAGATACCCBDGTAGTC}
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 Deblur \texttt{denoise-16S} was used.
-  \begin{itemize}
-  \item \texttt{--p-trim-length}: 400
-  \item \texttt{--p-left-trim-len}: 0
-  \item Quality-filter minimum q-score: 4
-  \end{itemize}
-\end{itemize}
+\input{supplement/processing/Proc_DAmico2019}
+
 
 \section{Fujimoto2024}
 \subsection{Summary}
@@ -347,22 +243,8 @@ The 16S analysis established genus-level \taxEnterococcus domination. Species id
 \end{itemize}
 
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA1109929}
-\item \textbf{Import:} Reads were imported into QIIME 2 ad demultiplexed paired-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The primers are preceded by the TruSeq illumina overhang left over from the second-stage indexing PCR.
-  \begin{itemize}
-  \item Forward primer (341 F): ACACGACGCTCTTCCGATCT CCTACGGGNGGCWGCAG
-  \item Reverse primer (785 R): GACGTGTGCTCTTCCGATCT GACTACHVGGGTATCTAATCC
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA \texttt{denois-paired} was used.
-  \begin{itemize}
-    \item \texttt{--p-trim-left-f}: 0
-  \item \texttt{--p-trim-left-r}: 0
-  \item \texttt{--p-trunc-len-f}: 265
-  \item \texttt{--p-trunc-len-r}: 194
-  \end{itemize}
-\end{itemize}
+\input{supplement/processing/Proc_Fujimoto2024}
+
 
 \section{Ingham2019}
 \subsection{Summary}
@@ -395,25 +277,8 @@ The principal taxonomic results arose from integrated multivariate analyses and 
 \end{itemize}
 
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB25221}. This study is 454 pyrosequencing data with several ENA/\texttt{fasterq-dump} quirks (a byte-identical duplicate file per run, mixed forward/reverse orientation tagged in the read name, and a retained 3' reverse primer plus technical tail), so a mandatory local cleanup step runs on the raw fetch output before import.
-  \begin{itemize}
-  \item \texttt{chpc/lib/prep\_ingham\_454.sh} normalizes each run: it drops the duplicate \texttt{\_2} file, pools the \texttt{\_1} and bare FASTQ, trims the retained 3' reverse-primer sequence and 454 technical tail with cutadapt (offering revcomp(926R) and revcomp(519F) as alternative 3' adapters so each read is trimmed in point native orientation, keeping untrimmed reads), reverse-complements reads tagged \texttt{.R2\_} in the read name so all reads end up forward-oriented (519F$\rightarrow$926R), deduplicates by read ID, and writes one clean, primer-free, single-orientation FASTQ per run (archiving the raw inputs to \texttt{RawData/\_raw454/}).
-  \end{itemize}
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
-\item \textbf{Trim:} Primers were already removed by \texttt{prep\_ingham\_454.sh} at the fetch step above, so the standard QIIME 2 cutadapt 'trim' stage is a no-op for this study.
-  \begin{itemize}
-  \item Forward primer (519F): \texttt{CAGCAGCCGCGGTAATAC}
-  \item Reverse primer (926R): \texttt{CCGTCAATTCCTTTGAGTTT}
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
-  \begin{itemize}
-  \item \texttt{--p-trim-left}: 0
-  \item \texttt{--p-trunc-len}: 368
-  \item \texttt{--p-max-ee}: 2.0
-  \item \texttt{--p-trunc-q}: 2
-  \end{itemize}
-\end{itemize}
+\input{supplement/processing/Proc_Ingham2019}
+
 
 \section{Jarosch2023}
 \subsection{Summary}
@@ -440,22 +305,7 @@ The taxon-level analysis grouped recipients according to the presence or absence
 
 \end{itemize}
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB60178} (53 single-end Ion Torrent runs).
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The reverse primer sequence below is reconstructed from the Klindworth (2013) probe name rather than taken directly from the paper and still needs confirmation against the deposited reads.
-  \begin{itemize}
-  \item Forward primer (27F / S-D-Bact-0008-c-S-20): \texttt{AGRGTTYGATYMTGGCTCAG}
-  \item Reverse primer, revcomp (S-D-Bact-0517-a-A-18): \texttt{GCCAGCMGCCGCGGTAAT}
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
-  \begin{itemize}
-  \item \texttt{--p-trim-left}: 15 (per the authors' reported 5' trim)
-  \item \texttt{--p-trunc-len}: \textcolor{red}{FILL}
-  \item \texttt{--p-max-ee}: 5.0 (per the paper)
-  \item \texttt{--p-trunc-q}: 2
-  \end{itemize}
-\end{itemize}
+\input{supplement/processing/Proc_Jarosch2023}
 
 
 \section{Liu2017}
@@ -479,23 +329,8 @@ The manuscript reported 58 species-level differences between recipients and dono
 
 
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} ENA reads were fetched from European Nucleotide Archive ERP017899
-\begin{itemize}
-    \item R1 and R2 reads were uploaded separately. Preprocessing was done to determine which read was which orientation. As only the V4 region was sampled, foreward reads carried the full length of the sample, and only forward reads were kept. 
-\end{itemize}
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences. 
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers
-  \begin{itemize}
-  \item Forward primer (534F/515F Fwd): GTGCCAGCMGCCGCGGTAA
-  \item Reverse primer (806R Rev): GGACTACHVGGGTWTCTAAT
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-single} was used.  
-  \begin{itemize}
-  \item \texttt{--p-trunc-len}: 230
-  \item \texttt{--p-max-ee}: 2
-  \end{itemize}
-\end{itemize}
+\input{supplement/processing/Proc_Liu2017}
+
 
 \section{Simms-Waldrip2017}
 \subsection{Summary}
@@ -515,18 +350,7 @@ The 16S subcohort comprised 24 samples from 8 Dallas patients, 3 of whom develop
   \item \taxLactobacillusSpp, including \taxLactobacillusRhamnosus: Depleted in GVHD in the Cincinnati-only subanalysis (MSS).
 \end{itemize}
 \subsection{Processing}
-\begin{itemize}
-    \item \textbf{Fetch:} xxx from SRA SRP058320
-    \item \textbf{Import:}
-    \item \textbf{Trim:} Pyro preprocessing with 454 life science primers and then QIIME 2 cutadapt
-    \begin{itemize}
-        \item 454 Life sciences primer A (forward)
-        \item Forward primer (563 Fwd): AYTGGGYDTAAAGNG
-        \item 454 Life sciences primer B (reverse)
-        \item Reverse primer (926BS Rev): CCGTCAATTYYTTTRAGTTT
-    \end{itemize}
-    \item \textbf{Denoise:}xx
-\end{itemize}
+\input{supplement/processing/Proc_SimmsWaldrip2017}
 
 
 \section{Spindelboeck2021}
@@ -550,23 +374,8 @@ Differences in microbial taxa were analyzed by relative abundance pre-FMT in pat
 \item \taxCampylobacter and \taxStaphylococcus: overabundant in patients before FMT relative to healthy donors in the baseline LEfSe analysis.
 \end{itemize}
 \subsection{Processing}
-\begin{itemize}
+\input{supplement/processing/Proc_Spindelboeck2021}
 
-\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJEB39834}.
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers.
-  \begin{itemize}
-  \item Forward primer (515-S3 Fwd): \texttt{TGCCAGCAGCCGCGGTAA}
-  \item Reverse primer (806-S2 Rev): \texttt{GGACTACCAGGGTATCTAAT}
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
-  \begin{itemize}
-  \item \texttt{--p-trunc-len}: 257
-  \item \texttt{--p-trim-left}: 0
-  \item \texttt{--p-max-ee}: 2
-  \item \texttt{--p-trunc-q}: 2
-  \end{itemize}
-\end{itemize}
 
 \section{Vallet2023}
 \subsection{Summary}
@@ -602,23 +411,7 @@ There were additional results relating to specific phylotypes.
 \end{itemize}
 
 \subsection{Processing}
-\begin{itemize}
-\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA902819}
-\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed paired-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. We note here that a typo appears in the original text with a leading T mis-added to the forward primer. We print the correct reversion here. 
-  \begin{itemize}
-  \item Forward primer (): ACGGRAGGCAGCAG
-  \item Reverse primer (): TACCAGGGTATCTAAT
-  \end{itemize}
-\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-paired} was used.
-  \begin{itemize}
-  \item \texttt{--p-trim-left-f}: 0
-  \item \texttt{--p-trim-left-r}: 0
-  \item \texttt{--p-trunc-len-f}: 230
-  \item \texttt{--p-trunc-len-r}: 225
-  \end{itemize}
-\end{itemize}
-
+\input{supplement/processing/Proc_Vallet2023}
 
 
 \newpage

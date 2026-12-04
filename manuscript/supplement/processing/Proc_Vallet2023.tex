@@ -1,0 +1,23 @@
+% =====================================================================
+% supplement/processing/Proc_Vallet2023.tex
+% Per-study sequence processing notes for Vallet2023.
+% Inserted with \input{supplement/processing/Proc_Vallet2023} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA902819}
+\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed paired-end sequences.
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. We note here that a typo appears in the original text with a leading T mis-added to the forward primer. We print the correct reversion here. 
+  \begin{itemize}
+  \item Forward primer (): ACGGRAGGCAGCAG
+  \item Reverse primer (): TACCAGGGTATCTAAT
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-paired} was used.
+  \begin{itemize}
+  \item \texttt{--p-trim-left-f}: 0
+  \item \texttt{--p-trim-left-r}: 0
+  \item \texttt{--p-trunc-len-f}: 230
+  \item \texttt{--p-trunc-len-r}: 225
+  \end{itemize}
+\end{itemize}

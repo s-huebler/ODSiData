@@ -1,0 +1,23 @@
+% =====================================================================
+% supplement/processing/Proc_Fujimoto2024.tex
+% Per-study sequence processing notes for Fujimoto2024.
+% Inserted with \input{supplement/processing/Proc_Fujimoto2024} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA1109929}
+\item \textbf{Import:} Reads were imported into QIIME 2 ad demultiplexed paired-end sequences.
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The primers are preceded by the TruSeq illumina overhang left over from the second-stage indexing PCR.
+  \begin{itemize}
+  \item Forward primer (341 F): ACACGACGCTCTTCCGATCT CCTACGGGNGGCWGCAG
+  \item Reverse primer (785 R): GACGTGTGCTCTTCCGATCT GACTACHVGGGTATCTAATCC
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA \texttt{denois-paired} was used.
+  \begin{itemize}
+    \item \texttt{--p-trim-left-f}: 0
+  \item \texttt{--p-trim-left-r}: 0
+  \item \texttt{--p-trunc-len-f}: 265
+  \item \texttt{--p-trunc-len-r}: 194
+  \end{itemize}
+\end{itemize}

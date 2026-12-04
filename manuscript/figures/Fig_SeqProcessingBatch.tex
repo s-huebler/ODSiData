@@ -1,0 +1,34 @@
+% =====================================================================
+% figures/Fig_SeqProcessingBatch.tex
+% Figure: sequence processing and batch correction, panels A to D.
+% Label: fig:seq-batch
+% Inserted with \input{figures/Fig_SeqProcessingBatch} by: Manuscript.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{\linewidth}
+  \textbf{A}\\[2pt]
+  \includegraphics[width=\linewidth]{figures/seq_read_attrition.png}
+\end{minipage}\\[1em]
+\begin{minipage}[c]{0.30\linewidth}
+  \textbf{B}\\[2pt]
+  \includegraphics[width=\linewidth]{figures/seq_species_tree.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.34\linewidth}
+  \textbf{C}\\[2pt]
+  \includegraphics[width=\linewidth]{figures/batch_beta_uncorrected.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.34\linewidth}
+  \textbf{D}\\[2pt]
+  \includegraphics[width=\linewidth]{figures/batch_beta_debiasm.png}
+\end{minipage}
+\caption{\textbf{Sequence processing and batch correction.}
+\textbf{(A)} Read counts (log scale) retained at each processing step for each sample, grouped by study.
+\textbf{(B)} Presence of species across cohorts, shown on the taxonomic tree.
+\textbf{(C)} Weighted UniFrac ordination of samples rarefied to 900 reads, before batch correction.
+\textbf{(D)} Weighted UniFrac ordination after DEBIAS-M correction~\cite{Austin2025}.
+PERMANOVA statistics test separation by study.}
+\label{fig:seq-batch}
+\end{figure}

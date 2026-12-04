@@ -1,0 +1,23 @@
+% =====================================================================
+% supplement/processing/Proc_Jarosch2023.tex
+% Per-study sequence processing notes for Jarosch2023.
+% Inserted with \input{supplement/processing/Proc_Jarosch2023} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB60178} (53 single-end Ion Torrent runs).
+\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The reverse primer sequence below is reconstructed from the Klindworth (2013) probe name rather than taken directly from the paper and still needs confirmation against the deposited reads.
+  \begin{itemize}
+  \item Forward primer (27F / S-D-Bact-0008-c-S-20): \texttt{AGRGTTYGATYMTGGCTCAG}
+  \item Reverse primer, revcomp (S-D-Bact-0517-a-A-18): \texttt{GCCAGCMGCCGCGGTAAT}
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
+  \begin{itemize}
+  \item \texttt{--p-trim-left}: 15 (per the authors' reported 5' trim)
+  \item \texttt{--p-trunc-len}: \textcolor{red}{FILL}
+  \item \texttt{--p-max-ee}: 5.0 (per the paper)
+  \item \texttt{--p-trunc-q}: 2
+  \end{itemize}
+\end{itemize}
