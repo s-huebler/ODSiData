@@ -1,0 +1,25 @@
+,,,,,Conditioning therapy,Conditioning therapy,Acute GVHD,Acute GVHD,Acute GVHD,Acute GVHD,Acute GVHD,Acute GVHD,Acute GVHD,Acute GVHD,,
+,,,,,,,,,,Organ involvement (Max stage),Organ involvement (Max stage),Organ involvement (Max stage),,,,
+Patient number*,Age/Sex,Disease,Donor,Graft type,Intensity,TBI containing,Max grade,Onset,Max,Skin,Liver,Gut,Treatment,Response,With Enterococcus domination,Cytolysin positivity
+001,59/M,Lymphoma,MRD,BM,MAC,No,,,,,,,,,Yes,No
+002,61/M,MDS/MPN,Haplo,PB,RIC,No,II,day 2,day 17,3,0,0,mPSL†,CR,No,
+004,60/F,AL,CB‡,CB,RIC,Yes,,,,,,,,,Yes,No
+005,47/F,AL,CB,CB,MAC,No,III,day 13,day 13,1,0,2,mPSL,CR,Yes,Yes
+006,19/F,AL,Haplo,PB,RIC,No,I,day 21,day 21,2,0,0,topical steroid,CR,No,
+007,42/F,AL,MRD,BM,MAC,Yes,,,,,,,,,Yes,No
+008,47/M,AL,Haplo,PB,RIC,No,,,,,,,,,Yes,No
+009,42/M,AL,MRD,PB,MAC,No,II,day 14,day 16,0,0,1,mPSL,CR,Yes,Yes
+010,37/M,Lymphoma,CB,CB,RIC,Yes,III,day 6,day 6,0,0,2,mPSL,CR,No,
+011,62/M,MDS/MPN,Haplo,PB,RIC,No,,,,,,,,,Yes,No
+012,30/F,AL,MRD,PB,MAC,No,,,,,,,,,Yes,No
+013,42/F,AL,MRD,PB,NMA,Yes,,,,,,,,,No,
+015,38/M,MDS/MPN,MRD,PB,MAC,No,III,day 33,day 34,0,0,2,mPSL,CR,Yes,Yes
+016,60/F,AL,MUD,BM,MAC,No,,,,,,,,,Yes,No
+018,58/M,MDS/MPN,MRD,PB,MAC,No,,,,,,,,,Yes,No
+019,39/M,AL,MUD,PB,MAC,Yes,,,,,,,,,Yes,No
+020,48/F,MDS/MPN,MRD,PB,MAC,No,III,day 16,day 32,1,0,2,mPSL+MSC,"mPSL: NC, MSC: CR",No,
+021,63/M,AL,Haplo,PB,RIC,No,III,day 3,day 4,0,0,3,mPSL,CR,Yes,No
+023,64/M,Lymphoma,Haplo,PB,RIC,No,III,day 4,day 5,0,0,2,mPSL,CR,No,
+024,48/F,Lymphoma,CB,CB,MAC,Yes,,,,,,,,,No,
+025,57/F,AL,MRD,PB,MAC,No,,,,,,,,,Yes,No
+026,68/M,MDS/MPN,MUD,BM,MAC,No,,,,,,,,,No,

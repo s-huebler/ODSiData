@@ -15,7 +15,7 @@ library(lubridate)
 
 # Reading
 
-The clinical data comes from supplementary table 2 (detailed patient characteristics) from the publication.
+The clinical data comes from supplementary table 2 (detailed patient characteristics) from the publication. `meta_clinical.xlsx` is a hand transcription of that table; the organ-stage columns it lacks are read from the table itself further down.
 
 ```{r}
 fuji_samples_raw <- read.csv("~/Documents/ODSi/ODSiData/Fujimoto2024/Metadata/Raw_metadata/meta_samples.csv",
@@ -108,12 +108,56 @@ fuji_clinical_raw <- readxl::read_excel("~/Documents/ODSi/ODSiData/Fujimoto2024/
 fuji_clinical <- fuji_clinical_raw
 ```
 
+## Organ stages from Supplementary Table 2
+
+`meta_clinical.xlsx` was typed from Supplementary Table 2 (Fujimoto et al. 2024, Nature, Supplementary Information PDF pages 15 to 17) but left out the "Acute GVHD, Organ involvement (Max stage)" block: the maximum skin, liver and gut stage (0 to 4) reached during aGVHD, given for the 21 patients with aGVHD and blank for the others. The two raw files are that table as printed, one per PDF page (`fujimoto2024_supp_table2_p15.csv` = patients 001 to 026, `fujimoto2024_supp_table2_p16.csv` = patients 027 to 062). Rows 1 and 2 of each file repeat the spanning header tiers and are skipped; row 3 is the column header. The patient number carries footnote marks in one row ("032§": patient 032 is patient 011 re-transplanted), so only its three digits are kept. Added 2026-12-03 (paper audit, decided with Sophie): these become the harmonization source for the organ `_stage` columns, which previously copied the overall grade.
+
+```{r}
+read_supp_table2 <- function(file) {
+  header <- names(read_csv(file, skip = 2, n_max = 0, show_col_types = FALSE))
+  read_csv(file, skip = 3, col_names = header,
+           col_types = cols(.default = col_character()))
+}
+
+fuji_organ_stages <- bind_rows(
+  read_supp_table2("~/Documents/ODSi/ODSiData/Fujimoto2024/Metadata/Raw_metadata/fujimoto2024_supp_table2_p15.csv"),
+  read_supp_table2("~/Documents/ODSi/ODSiData/Fujimoto2024/Metadata/Raw_metadata/fujimoto2024_supp_table2_p16.csv")
+) %>%
+  transmute(Patient = str_extract(`Patient number*`, "^\\d{3}"),
+            AGVHD_Skin_MaxStage = Skin,
+            AGVHD_Liver_MaxStage = Liver,
+            AGVHD_Gut_MaxStage = Gut)
+
+# Checks: 46 patients, all in the clinical table, stages present exactly for
+# the 21 aGVHD patients, and stage > 0 reproduces AGVHD_Organ.
+stopifnot(nrow(fuji_organ_stages) == 46,
+          setequal(fuji_organ_stages$Patient, fuji_clinical$Patient))
+fuji_organ_stages %>%
+  left_join(fuji_clinical %>% select(Patient, AGVHD, AGVHD_Organ), by = "Patient") %>%
+  filter((AGVHD == "1") != !is.na(AGVHD_Gut_MaxStage) |
+           (as.numeric(AGVHD_Skin_MaxStage) > 0) != str_detect(coalesce(AGVHD_Organ, ""), "(?i)skin") |
+           (as.numeric(AGVHD_Liver_MaxStage) > 0) != str_detect(coalesce(AGVHD_Organ, ""), "(?i)liver") |
+           (as.numeric(AGVHD_Gut_MaxStage) > 0) != str_detect(coalesce(AGVHD_Organ, ""), "(?i)gut"))
+```
+
 # Linking samples and clinical
 
 ```{r}
 fuji_meta_qiime <- fuji_samples %>%
   left_join(fuji_clinical,,
-            by = "Patient")
+            by = "Patient") %>%
+  left_join(fuji_organ_stages, by = "Patient") %>%
+  # Patients 011 and 032 are the same person: Supplementary Table 2 footnote
+  # "Patient #32 was the same patient as #11, who was re-transplanted after
+  # underlying disease relapsed". Kept as two patient IDs, one per transplant,
+  # named so the link is visible: 011 -> 011a (first transplant, 8 samples),
+  # 032 -> 011b (second transplant, 7 samples). Sample days stay relative to
+  # each patient's own transplant. Recoded after the clinical joins, which
+  # use the original numbers. Decided with Sophie 2026-12-03 (one of the two
+  # will probably be excluded later).
+  mutate(Patient = case_when(Patient == "011" ~ "011a",
+                             Patient == "032" ~ "011b",
+                             TRUE ~ Patient))
 
 names(fuji_meta_qiime)[1]<- "sample-id"
 ```
