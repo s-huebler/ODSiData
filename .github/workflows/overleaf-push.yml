@@ -1,11 +1,6 @@
 name: Sync manuscript/ to Overleaf
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "manuscript/**"
   workflow_dispatch:
 
 # Never run at the same time as "Pull from Overleaf".
