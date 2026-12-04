@@ -3,6 +3,11 @@ name: Pull from Overleaf
 on:
   workflow_dispatch:
 
+# Never run at the same time as "Sync manuscript/ to Overleaf".
+concurrency:
+  group: overleaf-sync
+  cancel-in-progress: false
+
 jobs:
   pull-from-overleaf:
     name: Pull Overleaf changes into manuscript/
@@ -20,7 +25,9 @@ jobs:
 
           # Pull everything from Overleaf into manuscript/, including .bib so
           # ReadCube-managed bibliography changes are captured in git history.
-          rsync -a \
+          # --checksum compares file contents rather than size + mtime, so an
+          # edited file can never be skipped (costs well under a second here).
+          rsync -a --checksum \
             --exclude='.git' \
             --exclude='.gitignore' \
             --exclude='*.aux' \

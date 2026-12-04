@@ -8,6 +8,11 @@ on:
       - "manuscript/**"
   workflow_dispatch:
 
+# Never run at the same time as "Pull from Overleaf".
+concurrency:
+  group: overleaf-sync
+  cancel-in-progress: false
+
 jobs:
   sync-to-overleaf:
     name: Push manuscript/ to Overleaf
@@ -18,14 +23,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Full history so the guard can recognise superseded Overleaf versions.
+          fetch-depth: 0
 
-      - name: Clone current Overleaf state, overlay changes, and push
+      - name: Clone current Overleaf state
         run: |
-          OVERLEAF_URL="https://git:${{ secrets.OVERLEAF_TOKEN }}@git.overleaf.com/699f7c62f8150954fa6bf530"
+          git clone "https://git:${{ secrets.OVERLEAF_TOKEN }}@git.overleaf.com/699f7c62f8150954fa6bf530" /tmp/overleaf_sync
 
-          # Clone Overleaf's current state so we never force-push or create conflicts
-          git clone "$OVERLEAF_URL" /tmp/overleaf_sync
+      - name: Guard against overwriting unpulled Overleaf edits
+        run: bash .github/scripts/overleaf_guard.sh /tmp/overleaf_sync manuscript
 
+      - name: Overlay manuscript/ onto Overleaf and push
+        run: |
           # Overlay manuscript/ onto the Overleaf clone, skipping build artifacts.
           # NOTE: .bib is excluded — bibliography is managed by ReadCube Papers
           # inside Overleaf and should not be overwritten from GitHub.
