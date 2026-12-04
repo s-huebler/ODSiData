@@ -1,62 +1,245 @@
 ---
-title: "Untitled"
+title: "Parsing Jarosch Metadata"
 format: html
 editor: visual
 ---
 
+# Coding Set Up
+
 ```{r}
 library(tidyverse)
+
+meta_dir <- "~/Documents/ODSi/ODSiData/Jarosch2023/Metadata"
+raw_dir  <- file.path(meta_dir, "Raw_metadata")
+```
+
+# Sources
+
+Jarosch et al. 2023 (Cell Reports Medicine; paper and supplement in `Jarosch2023/Manuscript/`). Two raw files:
+
+-   **`meta_clinical.csv`** (one row per GI biopsy; 83 biopsies from the paper's Table S1). The 52 biopsies with `16S data` = "yes" have a biopsy-matched stool sample sequenced for 16S ("taken at least in the week of biopsy, for most ... on the same day"). Each row carries the authors' alpha diversity of that stool sample (`Richness`, `Simpson`, `Shannon`).
+-   **`meta_samples.csv`** (one row per sequencing run; 53 runs). SRA run table for ENA project PRJEB60178. It has no patient or biopsy identifier, so runs cannot be linked to the clinical table without a mapping from the authors.
+
+Structure built here:
+
+1.  **Patient table** (39 patients): covariates and patient-level GvHD summaries.
+2.  **Stool table** (46 stool samples): one row per distinct stool alpha diversity profile. Same-day biopsies that share a profile (Patients 59, 61,
+    65) collapse into one stool row; a patient can have two stool rows on the same day (Patients 56 and 60, day 154 and day 14).
+3.  **Stool-to-run mapping**: the authors' file if present, otherwise a DUMMY file (see the warning below).
+4.  **`jarosch_meta_qiime.tsv`**: the 53 runs joined to mapping, stool table and patient table. Runs with no stool sample keep empty covariates.
+
+# Reading
+
+```{r}
+clinical_raw <- read_csv(file.path(raw_dir, "meta_clinical.csv"),
+                         name_repair = "minimal", show_col_types = FALSE)
+runs_raw <- read_csv(file.path(raw_dir, "meta_samples.csv"),
+                     show_col_types = FALSE)
+
+biopsies_16s_raw <- clinical_raw %>%
+  filter(`16S data` == "yes")
+
+stopifnot(nrow(biopsies_16s_raw) == 52,
+          n_distinct(biopsies_16s_raw$Patient) == 39,
+          !anyDuplicated(biopsies_16s_raw$Biopsy),
+          nrow(runs_raw) == 53)
+```
+
+# Cleaning
+
+## Biopsy-level corrections
+
+Decided with Sophie 2026-12-04. Two patients have two stool samples on the same day whose biopsies disagree:
+
+-   **Patient 56, day 154.** biopsy_17 (scRNA-seq, sigmoid) says Onset, steroid treatment yes, steroid refractory no, age 55-60; biopsy_c30 (ChipCytometry, pars descendens) says Course, steroid treatment no, steroid refractory yes, age 50-54 (its day-350 biopsy also says 50-54). Day 154 is treated as onset (both rows Onset, following the convention for the other patients), steroid treatment and steroid refractory are set to NA for both day-154 rows, and age is the band transition, 55.
+-   **Patient 60, day 14.** biopsy_09 (scRNA-seq) says Onset and biopsy_c38 (ChipCytometry) says Screening; every other field agrees. Day 14 is treated as onset for both rows, the same rule as Patient 56.
+
+Also: the one "Sceening" (biopsy_c13, Patient 04) is corrected to "Screening".
+
+```{r}
+biopsies_16s <- biopsies_16s_raw %>%
+  mutate(
+    day_154_p56 = Patient == "Patient 56" & `d after aHSCT` == 154,
+    day_14_p60  = Patient == "Patient 60" & `d after aHSCT` == 14,
+    `Bx Timepoint` = case_when(
+      day_154_p56 | day_14_p60 ~ "Onset",
+      `Bx Timepoint` == "Sceening" ~ "Screening",
+      TRUE ~ `Bx Timepoint`
+    ),
+    `steroid treatment`  = if_else(day_154_p56, NA_character_, `steroid treatment`),
+    `steroid refractory` = if_else(day_154_p56, NA_character_, `steroid refractory`)
+  ) %>%
+  select(-day_154_p56, -day_14_p60)
+```
+
+## Patient table
+
+Age: the source gives 5-year bands with inconsistent edges ("45-50", "50-54", ...). `age_years` is the midpoint of the printed band (decided 2026-12-03); Patient 56, whose band changes, is 55 (the band transition). `age_band` keeps the printed band(s). Clinical grades are taken as the maximum over the patient's biopsies (decided 2026-12-03; only Patient 57 varies, 4/4 then 3/3). `first_onset_bx_day` is the earliest biopsy labelled Onset, the GvHD onset day used for harmonization (Onset = within 7 days of first GvHD symptoms).
+
+```{r}
+# One value per group; stops if the group disagrees (an unhandled conflict).
+one_value <- function(x, what) {
+  u <- unique(x[!is.na(x)])
+  if (length(u) > 1) stop("Conflicting values for ", what, ": ",
+                          paste(u, collapse = " / "), call. = FALSE)
+  if (length(u) == 0) x[NA_integer_][1] else u
+}
+
+band_midpoint <- function(band) {
+  lo <- as.numeric(str_extract(band, "^\\d+"))
+  hi <- as.numeric(str_extract(band, "\\d+$"))
+  (lo + hi) / 2
+}
+
+patient_cols <- c("gender", "Diagnosis", "Donor type", "HLA", "Donor age",
+                  "Donor gender", "Conditioning", "Intensity",
+                  "GvHD prophylaxis", "Stem cell source")
+
+patients <- biopsies_16s %>%
+  group_by(Patient) %>%
+  summarise(
+    across(all_of(patient_cols), ~ one_value(.x, cur_column())),
+    age_band = paste(sort(unique(`age of patient`)), collapse = "; "),
+    n_biopsies_16s = n(),
+    clinical_GvHD_total_max = max(`clinical GvHD total`),
+    clinical_GvHD_GI_max = max(`clinical GvHD GI`),
+    first_onset_bx_day = suppressWarnings(
+      min(`d after aHSCT`[`Bx Timepoint` == "Onset"])),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    first_onset_bx_day = if_else(is.finite(first_onset_bx_day),
+                                 first_onset_bx_day, NA_real_),
+    age_years = if_else(Patient == "Patient 56", 55, band_midpoint(age_band))
+  ) %>%
+  relocate(age_band, age_years, .after = Patient)
+
+stopifnot(nrow(patients) == 39,
+          !any(is.na(patients$age_years)))
+```
+
+## Stool table
+
+One row per stool sample, identified by its alpha diversity profile. The `stool_id` is the patient number, the day after transplant and a letter for same-day samples (ordered by biopsy name), e.g. `P56_d154_a`. Sample-level clinical fields are collapsed over the stool sample's biopsies and must agree (they do after the corrections above); the biopsy names, sites and assays are listed. `GvHD (Lerner)` can differ between the sites of one stool sample, so it is the maximum.
+
+```{r}
+# The indoxyl sulfate header contains "µ"; found by pattern so the code does
+# not depend on the session's text encoding.
+indoxyl_col <- grep("^Indoxylsulfate", names(biopsies_16s), value = TRUE)
+stool_cols <- c("Bx Timepoint", "steroid treatment", "steroid refractory",
+                "ABX", "clinical GvHD total", "clinical GvHD GI",
+                indoxyl_col, "Biopsy ST2 [pg/ml]",
+                "Biopsy Reg3a [ng/ml]", "Biopsy MAP")
+
+stool <- biopsies_16s %>%
+  mutate(profile = paste(Richness, Simpson, Shannon, sep = "|")) %>%
+  arrange(Patient, `d after aHSCT`, Biopsy) %>%
+  group_by(Patient, `d after aHSCT`, profile, Richness, Simpson, Shannon) %>%
+  summarise(
+    across(all_of(stool_cols), ~ one_value(.x, cur_column())),
+    `GvHD (Lerner) max` = max(`GvHD (Lerner)`),
+    n_biopsies = n(),
+    biopsies = paste(Biopsy, collapse = "; "),
+    origins = paste(Origin, collapse = "; "),
+    datasets = paste(unique(Dataset), collapse = "; "),
+    first_biopsy = min(Biopsy),
+    .groups = "drop"
+  ) %>%
+  group_by(Patient, `d after aHSCT`) %>%
+  arrange(first_biopsy, .by_group = TRUE) %>%
+  mutate(stool_id = sprintf("P%s_d%03d_%s",
+                            str_extract(Patient, "\\d+$"),
+                            as.integer(`d after aHSCT`),
+                            letters[row_number()])) %>%
+  ungroup() %>%
+  select(stool_id, Patient, `d after aHSCT`, Richness, Simpson, Shannon,
+         all_of(stool_cols), `GvHD (Lerner) max`, n_biopsies, biopsies,
+         origins, datasets)
+
+stopifnot(nrow(stool) == 46, !anyDuplicated(stool$stool_id))
+```
+
+## Stool-to-run mapping
+
+::: {style="color:red; font-weight:bold; border:2px solid red; padding:8px;"}
+WARNING: unless `jarosch_stool_to_run.tsv` from the authors is present, the mapping used below is DUMMY CODING. The dummy links are random and say NOTHING about which run belongs to which stool sample. Every output row then has `mapping_source` = "DUMMY". Do not analyse Jarosch clinical data until the authors' mapping replaces it.
+:::
+
+Mapping contract (one row per run): `sample-id` (ENA run accession), `stool_id` (from the stool table; empty for runs with no clinical stool sample), `mapping_source` ("authors" or "DUMMY"). The dummy is generated once with a fixed seed and saved: 40 of the 46 stool samples are each given one random run, one of them gets a second run (to exercise two runs of one stool sample), and the remaining 12 runs are left unmapped. It is deliberately NOT built from the alpha diversity matching in `jarosch_sample_to_clinical.tsv`, so plausible-looking links cannot leak into analysis.
+
+```{r}
+real_map_file  <- file.path(meta_dir, "jarosch_stool_to_run.tsv")
+dummy_map_file <- file.path(meta_dir, "jarosch_stool_to_run_DUMMY.tsv")
+
+if (!file.exists(dummy_map_file)) {
+  set.seed(20261204)
+  run_order <- sample(runs_raw$Run)
+  mapped_stools <- sample(stool$stool_id, 40)
+  dummy <- tibble(`sample-id` = run_order,
+                  stool_id = c(mapped_stools, mapped_stools[1],
+                               rep(NA_character_, 53 - 41)),
+                  mapping_source = "DUMMY",
+                  note = "DUMMY CODING - random link, not real - replace with the authors' mapping") %>%
+    arrange(`sample-id`)
+  write_tsv(dummy, dummy_map_file, na = "")
+}
+
+if (file.exists(real_map_file)) {
+  stool_to_run <- read_tsv(real_map_file, show_col_types = FALSE) %>%
+    mutate(mapping_source = "authors")
+} else {
+  warning("Jarosch: using the DUMMY stool-to-run mapping. ",
+          "Replace it with the authors' file before any analysis.",
+          call. = FALSE)
+  stool_to_run <- read_tsv(dummy_map_file, show_col_types = FALSE)
+}
+
+stopifnot(!anyDuplicated(stool_to_run$`sample-id`),
+          all(stool_to_run$`sample-id` %in% runs_raw$Run),
+          all(na.omit(stool_to_run$stool_id) %in% stool$stool_id))
+```
+
+# Join
+
+```{r}
+jarosch_meta_qiime <- runs_raw %>%
+  select(`sample-id` = Run, library_name = `Library Name`,
+         collection_date = Collection_Date) %>%
+  left_join(stool_to_run %>% select(`sample-id`, stool_id, mapping_source),
+            by = "sample-id") %>%
+  mutate(mapping_source = coalesce(mapping_source, first(na.omit(mapping_source)))) %>%
+  left_join(stool, by = "stool_id") %>%
+  left_join(patients, by = "Patient")
+
+stopifnot(nrow(jarosch_meta_qiime) == 53,
+          !anyDuplicated(jarosch_meta_qiime$`sample-id`))
+
+jarosch_meta_qiime %>% count(mapping_source, has_stool = !is.na(stool_id))
 ```
 
 ```{r}
-clinical <- read_csv(file = "~/Documents/ODSi/ODSiData/Jarosch2023/Metadata/Raw_metadata/meta_clinical.csv")
-samples <- read_csv(file = "~/Documents/ODSi/ODSiData/Jarosch2023/Metadata/Raw_metadata/meta_samples.csv")
-
-clinical16S <- clinical %>%
-  filter(`16S data` == "yes")
-
-
+write_tsv(jarosch_meta_qiime, file.path(meta_dir, "jarosch_meta_qiime.tsv"), na = "")
 ```
+
+# Biopsy table for the data dictionary
+
+The dictionary sheet was built from this 52-biopsy table; it is still written so the scaffold can be rebuilt, but the harmonizer reads `jarosch_meta_qiime.tsv`.
+
+```{r}
+stopifnot(length(grep("^Indoxylsulfate", names(biopsies_16s_raw))) == 1)
+write_tsv(biopsies_16s_raw, file.path(meta_dir, "jarosch_clinical_16s.tsv"), na = "")
+```
+
+# Exploratory (not used): alpha diversity matching
 
 No way to link, requires calculating alpha diversity to try to match to meta_clinical.
 
 ```{r}
-alpha_import <- clinical16S %>% 
+alpha_import <- biopsies_16s_raw %>% 
   select(Patient, day = `d after aHSCT`,Richness, Simpson, Shannon)%>%
   distinct()
 ```
 
 ```{r}
 alpha_calc <- read_tsv(file = "/Users/sophiehuebler/Documents/ODSi/ODSiData/Jarosch2023/Metadata/jarosch_alpha_diversity.tsv")
-```
-
-```{r}
-# Build dictionary-ready clinical table for the data dictionary scaffold.
-# Reads meta_clinical.csv with headers kept verbatim (name_repair = "minimal")
-# so special characters such as µ in column names survive.
-clinical_raw <- read_csv(
-  "~/Documents/ODSi/ODSiData/Jarosch2023/Metadata/Raw_metadata/meta_clinical.csv",
-  name_repair = "minimal"
-)
-
-clinical_16s <- clinical_raw %>%
-  filter(`16S data` == "yes")
-
-# assertions
-stopifnot(nrow(clinical_16s) == 52)
-stopifnot(length(unique(clinical_16s$Patient)) == 39)
-stopifnot(!anyDuplicated(clinical_16s$Biopsy))
-
-# check µ survives
-mu_col <- grep("\u00b5", names(clinical_16s), value = TRUE)
-stopifnot(length(mu_col) == 1)
-message("µ column: ", mu_col)
-message("rows: ", nrow(clinical_16s),
-        " | distinct Patient: ", length(unique(clinical_16s$Patient)),
-        " | Biopsy unique: TRUE")
-
-write_tsv(clinical_16s,
-          "~/Documents/ODSi/ODSiData/Jarosch2023/Metadata/jarosch_clinical_16s.tsv",
-          na = "")
-message("wrote jarosch_clinical_16s.tsv")
 ```
