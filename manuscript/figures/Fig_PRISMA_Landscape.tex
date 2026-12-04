@@ -1,0 +1,176 @@
+% =====================================================================
+% figures/Fig_PRISMA_Landscape.tex
+% Figure: PRISMA-trAIce modified flow diagram, landscape (left-to-right) layout,
+% from LitReview_Flowchart_Landscape.tex. Wrap the \input in \begin{landscape}...\end{landscape}.
+% Label: fig:prisma
+% Inserted with \input{figures/Fig_PRISMA_Landscape} by: Manuscript.tex (alternative to Fig_PRISMA.tex)
+% Needs from the host preamble: tikz with arrows.meta, positioning, calc, fit,
+%   backgrounds (and shapes.geometric for the portrait version); amssymb; array.
+% Fig_PRISMA.tex and Fig_PRISMA_Landscape.tex show the same counts and share the
+% label fig:prisma, so input only one of them. Change a count in BOTH files.
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{figure}[p]
+\centering
+% Helpers are defined inside the figure group, so they do not leak into the
+% host document (the host already has its own \tbd).
+\colorlet{prismanumcolor}{black}   % set to red to flag provisional counts
+\newcommand{\prismaN}[1]{\textbf{\textcolor{prismanumcolor}{#1}}}
+\newcommand{\prismaTBD}[1]{\textbf{\textcolor{red}{#1}}}
+\newcommand{\prismaRsn}[2]{#1 & \prismaN{#2}\\}
+\newenvironment{prismareasons}[1]
+  {\footnotesize\renewcommand{\arraystretch}{1.05}%
+   \begin{tabular}{@{}>{\raggedright\arraybackslash}p{#1}@{\hspace{3pt}}r@{}}}
+  {\end{tabular}}
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+\resizebox{\linewidth}{!}{\sffamily% sans-serif diagram, serif caption
+\begin{tikzpicture}[
+    font=\small,
+    base/.style={rectangle, thick, rounded corners=3pt, align=center,
+                 inner sep=4pt},
+    box/.style={base, draw=black!70, fill=blue!6, text width=2.75cm,
+                minimum height=2.15cm},
+    aibox/.style={base, draw=violet!80, fill=violet!8, text width=2.75cm,
+                  minimum height=2.15cm},
+    excbox/.style={base, draw=gray!60, fill=gray!8, text width=3.05cm,
+                   anchor=north},
+    aiexcbox/.style={base, draw=violet!60, fill=violet!8, text width=3.05cm,
+                     anchor=north},
+    notebox/.style={base, draw=violet!50, dashed, fill=violet!4,
+                    text width=3.05cm, font=\footnotesize, anchor=north},
+    inclbox/.style={base, draw=black!70, fill=green!12},
+    catbox/.style={base, draw=black!60, fill=green!12, text width=1.72cm,
+                   minimum height=0.9cm, inner sep=2pt, font=\footnotesize},
+    resultbox/.style={base, draw=black!70, fill=green!30, minimum height=1.25cm},
+    arrow/.style={-{Stealth[length=2.6mm]}, thick, black!70},
+    aiarrow/.style={-{Stealth[length=2.6mm]}, thick, violet!70},
+    phase/.style={font=\footnotesize\bfseries, anchor=south west, inner sep=1pt},
+]
+
+%-------- COLUMN CENTRES --------
+\def\cA{1.55}  \def\cB{5.15}  \def\cC{8.75}
+\def\cD{12.35} \def\cE{15.95}
+\def\yMain{10.2}
+
+%-------- PHASE HEADERS --------
+\foreach \xa/\xb/\lab/\col in {0.15/6.55/Identification/blue!60,
+                               7.35/13.75/Screening/violet!75,
+                               14.55/17.35/Eligibility/blue!60,
+                               18.15/23.75/Included/green!45!black}{
+  \draw[\col, line width=1.6pt] (\xa,12.0) -- (\xb,12.0);
+  \node[phase, text=\col] at (\xa,12.08) {\MakeUppercase{\lab}};
+}
+
+%-------- IDENTIFICATION --------
+\node[box] (db) at (\cA,\yMain)
+  {Database search\\[2pt]PubMed\\(n~=~\prismaN{330})\\Web of Science\\(n~=~\prismaN{993})};
+\node[box, minimum height=1.5cm] (hand) at (\cA,6.9)
+  {Reference-list\\hand-search\\(n~=~\prismaN{49})};
+\node[box, fill=white] (dedup) at (\cB,\yMain)
+  {After automated deduplication\\(n~=~\prismaN{839})\\[3pt]After manual cleaning\\(n~=~\prismaN{668})};
+
+%-------- SCREENING (AI) --------
+\node[aibox] (aiscreen) at (\cC,\yMain)
+  {\textbf{[AI]} Title/abstract screening\\[2pt]
+   {\footnotesize Claude \textcolor{red}{[version]},\\prompt v1}\\[2pt]
+   (n~=~\prismaN{493})};
+\node[aiexcbox] (aiexcl) at (\cC,8.35)
+  {\textbf{[AI] Excluded}\\(n~=~\prismaN{175})\\[2pt]
+   {\footnotesize Did not meet eligibility criteria per AI assessment}};
+\node[notebox, below=0.45cm of aiexcl] (aiperf)
+  {\textbf{Human validation}\\(10\% sample)\\[2pt]
+   Sensitivity~=~\prismaN{1}\\Specificity~=~\prismaN{.875}};
+
+\node[aibox] (aift) at (\cD,\yMain)
+  {\textbf{[AI]} Full-text review\\[2pt]
+   {\footnotesize includes +\\uncertain cases}\\[2pt]
+   (n~=~\prismaN{350})};
+\node[aiexcbox] (aiftexcl) at (\cD,8.35)
+  {\textbf{[AI] Excluded}\\(n~=~\prismaN{144})\\[3pt]
+   \begin{prismareasons}{2.45cm}
+   \prismaRsn{No full text / conference abstract / correction}{16}
+   \prismaRsn{Non-GVHD focus}{18}
+   \prismaRsn{Non-human}{49}
+   \prismaRsn{Gut microbiome not measured}{61}
+   \end{prismareasons}};
+
+%-------- ELIGIBILITY (HUMAN) --------
+\node[box] (elig) at (\cE,\yMain)
+  {\textbf{[Human]} Full-text assessed for eligibility\\[2pt](n~=~\prismaN{252})};
+\node[excbox] (humexcl) at (\cE,8.35)
+  {\textbf{[Human] Excluded}\\(n~=~\prismaN{98})\\[3pt]
+   \begin{prismareasons}{2.45cm}
+   \prismaRsn{Extended abstracts}{50}
+   \prismaRsn{Reprints / protocols / opinions}{5}
+   \prismaRsn{No microbiome measured}{18}
+   \prismaRsn{Non-aGVHD focus}{3}
+   \prismaRsn{Non-human}{2}
+   \prismaRsn{Not English}{20}
+   \end{prismareasons}};
+
+%-------- INCLUDED --------
+\node[inclbox, text width=5.4cm, minimum height=1.3cm] (incl) at (20.95,\yMain)
+  {\textbf{Studies included in scoping review}\\(n~=~\prismaN{252})};
+
+% Study-design categories: six designs feeding the analytic sub-cohort (2 x 3 grid)
+\def\gx{18.15} \def\gy{7.75}
+\node[catbox, anchor=north west] (coh)  at (\gx,\gy)          {Cohort\\\prismaN{112}};
+\node[catbox, anchor=north west] (rct)  at (\gx+1.9,\gy)      {RCT\\\prismaN{15}};
+% flagged to do: fix overfull (hbox, 0.53pt at line 166)
+\node[catbox, anchor=north west] (cc)   at (\gx,\gy-1.05)     {Case--control\\\prismaN{7}};
+\node[catbox, anchor=north west] (cs)   at (\gx+1.9,\gy-1.05) {Case series\\\prismaN{5}};
+% flagged to do: fix overfull (hbox, 3.55pt at line 166)
+\node[catbox, anchor=north west] (meta) at (\gx,\gy-2.1)      {Meta-analysis\\\prismaN{5}};
+\node[catbox, anchor=north west] (oth)  at (\gx+1.9,\gy-2.1)  {Other\\\prismaN{3}};
+\begin{scope}[on background layer]
+  \node[draw=green!45!black, dashed, rounded corners=4pt, inner sep=5pt,
+        fit=(coh)(oth)] (grp) {};
+\end{scope}
+\node[catbox, text width=1.4cm, minimum height=3.05cm, anchor=north]
+  (rev) at (22.95,\gy) {Reviews\\\prismaN{105}};
+
+\node[resultbox, text width=3.55cm, anchor=north] (sub) at (grp.south |- 0,3.9)
+  {\textbf{Analytic sub-cohort}\\(n~=~\prismaTBD{??} studies,\\\prismaTBD{??} patients)};
+\node[resultbox, text width=1.4cm, anchor=north] (cite) at (rev.south |- 0,3.9)
+  {\textbf{Citation network}};
+
+%-------- ARROWS: main flow --------
+\draw[arrow]   (db)       -- (dedup);
+\draw[arrow]   (hand.east) -| (dedup.south);
+\draw[arrow]   (dedup)    -- (aiscreen);
+\draw[aiarrow] (aiscreen) -- (aift);
+\draw[arrow]   (aift)     -- (elig);
+\draw[arrow]   (elig)     -- (incl);
+
+%-------- ARROWS: exclusions --------
+\draw[aiarrow] (aiscreen) -- (aiexcl);
+\draw[arrow, violet!50, dashed] (aiexcl) -- (aiperf);
+\draw[aiarrow] (aift)     -- (aiftexcl);
+\draw[arrow]   (elig)     -- (humexcl);
+
+%-------- ARROWS: included -> designs -> downstream --------
+\draw[arrow] (incl.south -| grp.north) -- (grp.north);
+\draw[arrow] (incl.south -| rev.north) -- (rev.north);
+\draw[arrow] (grp.south) -- (sub.north);
+\draw[arrow] (rev.south) -- (cite.north);
+
+%-------- LEGEND --------
+\node[base, draw=violet!80, fill=violet!8, font=\footnotesize, minimum width=2.75cm,
+      anchor=north] (legai) at (\cA,4.6) {AI-performed step};
+\node[base, draw=black!70, fill=blue!6, font=\footnotesize, minimum width=2.75cm,
+      below=0.15cm of legai] (leghu) {Human-performed step};
+\node[base, draw=gray!60, fill=gray!8, font=\footnotesize, minimum width=2.75cm,
+      below=0.15cm of leghu] {Excluded records};
+
+\end{tikzpicture}
+}% end resizebox
+\caption{\textbf{PRISMA-trAIce modified flow diagram.}
+Study identification, screening, and inclusion process following PRISMA-ScR guidelines with the PRISMA-trAIce extension for transparent AI reporting.
+Violet nodes represent steps performed by AI (Claude); blue nodes represent human-performed steps.
+The screening stage is split per PRISMA-trAIce requirements: AI exclusions and human exclusions are tracked separately.
+The AI validation box reports screening performance on a random 10\% human gold-standard subsample.
+Numbers to be filled after search and screening are complete.
+Included studies are categorized by design (case--control, case series, cohort, RCT, meta-analysis, other) and reviews; the primary-study designs feed the analytic sub-cohort, which additionally requires time-to-GVHD outcomes and publicly available 16S data, while reviews feed a separate citation-network analysis.}
+\label{fig:prisma}
+\end{figure}

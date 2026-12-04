@@ -1,0 +1,42 @@
+We searched two bibliographic databases from inception through
+\textcolor{red}{[search date, 2026]}: PubMed\slash MEDLINE (via the
+National Library of Medicine interface,
+\url{https://pubmed.ncbi.nlm.nih.gov}) and the Web of Science Core
+Collection (Clarivate). No date,
+language, or publication-type restrictions were applied at the
+retrieval stage; non-English records and ineligible publication types
+were flagged during title/abstract screening. Narrative and clinical
+reviews were retained in the retrieval to support the Tier~4 citation
+network analysis (§\ref{sec:citation_network}).
+
+The search combined four concept blocks with Boolean \texttt{AND}:
+(C1)~allogeneic hematopoietic stem cell transplantation, (C2)~gut
+microbiome, (C3)~graft-versus-host disease, and (C4)~a human-species
+restriction. Each concept block combined Medical Subject Headings
+(MeSH, PubMed) with free-text title/abstract terms; the analogous
+Web of Science block used Topic searches (\texttt{TS=}) across title,
+abstract, author keywords, and Keywords Plus. Because Web of Science
+lacks a species-indexed MeSH field, we approximated the human filter
+with a conservative title-only exclusion of animal-model terms
+(\texttt{mouse}, \texttt{mice}, \texttt{murine}, \texttt{rat},
+\texttt{rats}, \texttt{"animal model"}); records whose abstracts
+referenced animal comparisons were retained for human screening. The
+complete line-by-line search queries for both databases are provided
+in Supplementary Table~S1.
+
+We supplemented the database search by hand-searching the reference
+lists of all narrative and clinical reviews retrieved at full-text
+review (Tier~4 sources). De-duplication across databases was
+performed using Zotero's built-in deduplication algorithm, a
+rule-based automated tool distinct from the evaluative AI systems
+documented in §\ref{sec:ai_use} (see Figure~\ref{fig:prisma} for this
+PRISMA-trAIce distinction).
+
+The initial Boolean strings were drafted by a large language model
+(Claude Opus 4.7, Anthropic; model string \texttt{claude-opus-4-7})
+using the eligibility criteria (§\ref{sec:eligibility}) and a
+structured prompt (Supplementary Table~S4; managed prompt file
+\path{AI_assisted_litreview/prompts/search-v1.md}) and were
+iteratively refined by the reviewer (S.H.). The search strategy was
+not peer-reviewed by a medical librarian; we note this as a
+limitation in §\ref{sec:discussion}.
