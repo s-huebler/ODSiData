@@ -23,14 +23,23 @@ spindelboek_samples2_raw <- read_tsv("~/Documents/ODSi/ODSiData/Spindelboek2021/
 
 spindelboek_clinical_raw <- read_xlsx("~/Documents/ODSi/ODSiData/Spindelboek2021/Metadata/Raw_metadata/meta_clinical.xlsx")
 
+# FMT days relative to HSCT (day 0; for Patient E, the second HSCT).
+# Every day printed in Supplementary Table 1 ('Timepoint of first/last FMT')
+# is taken from that table; only intermediate FMTs the table does not list
+# are read off the Supplementary Fig. 2 triangles. Corrected 2026-12-03 from
+# the earlier figure-only reading: E FMT2 60 -> 66; H FMT5 518 -> 525;
+# J FMT2 111 -> 109; I whole series +14 (21/28/35/41/51 -> 35/42/49/55/65).
+# The table's infection rows ('days after the preceding FMT') confirm I's
+# first (35) and last (65) FMT and J's FMT2 (109). I's middle three FMTs keep
+# the figure's spacing.
 patient_fmts <- data.frame(
   Patient = c("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"),
   Case = 1:10,
-  FMT1 = c(37, 61, 110, 46, 49, 143, 153, 487, 21,  95),
-  FMT2 = c(48, 76,  NA, 54, 60, 176, 160, 493, 28, 111),
-  FMT3 = c(58, NA,  NA, 73, 71,  NA, 166, 503, 35,  NA),
-  FMT4 = c(77, NA,  NA, NA, NA,  NA, 173, 510, 41,  NA),
-  FMT5 = c(89, NA,  NA, NA, NA,  NA, 182, 518, 51,  NA),
+  FMT1 = c(37, 61, 110, 46, 49, 143, 153, 487, 35,  95),
+  FMT2 = c(48, 76,  NA, 54, 66, 176, 160, 493, 42, 109),
+  FMT3 = c(58, NA,  NA, 73, 71,  NA, 166, 503, 49,  NA),
+  FMT4 = c(77, NA,  NA, NA, NA,  NA, 173, 510, 55,  NA),
+  FMT5 = c(89, NA,  NA, NA, NA,  NA, 182, 525, 65,  NA),
   FMT6 = c(100,NA,  NA, NA, NA,  NA,  NA,  NA, NA,  NA))
 ```
 
@@ -54,10 +63,20 @@ spindelboek_samples <- spindelboek_samples_raw %>%
   transform(Sample_suffix = as.numeric(Sample_suffix))%>%
  arrange(case, as.numeric(Sample_suffix)) %>%
   left_join(patient_fmts, by = c("case" = "Case")) %>%
+  mutate(
+    # Correction: K4389-26 and K4389-27 (case 2, title "aGvHD_donor-FMT1") are
+    # typed "patient" in the ENA deposit but are FMT donor stool. Every title
+    # containing "donor" is a donor run: 28 runs = 14 donor specimens in
+    # duplicate, matching the supplement ("donors (n=14)", "processed in
+    # duplicates"). Fixed here so they do not pick up Patient B's clinical data.
+    sample_type = if_else(str_detect(sample_title, "donor"), "donor", sample_type)
+  ) %>%
   rowwise() %>%
   mutate(
-    # Extract the target FMT string from the title (e.g., "FMT1", "FMT2")
-    fmt_cycle = str_extract(sample_title, "FMT\\d")
+    # Extract the target FMT string from the title (e.g., "FMT1", "FMT2").
+    # One donor title is misspelt in the deposit ("aGvHD_donor-FTM1", case 4,
+    # K5175-36); read FTM as FMT so its fmt_cycle is FMT1 like its duplicate.
+    fmt_cycle = str_extract(str_replace(sample_title, "FTM(?=\\d)", "FMT"), "FMT\\d")
   ) %>%
   mutate(
     # Get the base day for that specific FMT cycle 
@@ -95,7 +114,13 @@ spindelboek_samples <- spindelboek_samples_raw %>%
 spindelboek_meta <- spindelboek_samples %>%
   filter(sample_type == "patient")%>%
   left_join(spindelboek_clinical_raw %>%
-              select(-FMT_day),
+              select(-FMT_day) %>%
+              # Infection = Supp. Table 1 "Infectious events after first FMT"
+              # (post-first-FMT window only). Patient G's cell is "-" (no
+              # events), which arrives as NA; record it as an explicit
+              # negative (decided 2026-12-04). The day columns stay NA.
+              mutate(Infection = if_else(Patient == "G" & is.na(Infection),
+                                         "none", Infection)),
             by = "Patient")%>%
   bind_rows(
     spindelboek_samples %>%
