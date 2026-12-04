@@ -1,0 +1,80 @@
+ID,Center,Age at Tx,Sex,Diagnosis,Donor Type,Conditioning,Stem cell source,GI-GvHD,Response to steroids,OS,Time,Comp1GvH1Death2,Time1,Comp2TRM1Relapse2,Time2,16S,ITS,VIR,IMM-RI
+,,,,,,,,,,Overall survival: alive (0) deceased (1),Time: Days after d21 post Tx,Competing Events 1: GvHD (1) death (2),Time to Event 1: (Days after d21 post Tx),Competing Events 2: TRM (1) Relapse (2),Time to Event 2: (Days after d21 post Tx),lower diversity (0) higher diversity (1),lower diversity (0) higher diversity (1),lower diversity (0) higher diversity (1),IMM-RI high (1) low (0)
+M-AA,MUC,65.0,female,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,,,1,1
+M-AB,MUC,53.0,male,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,1,1,0
+M-AC,MUC,68.0,male,MDS‎/MPS,haploidentical,RIC,PBSC,severe,refractory,1,158,1,9,1,158,0,1,,1
+M-AD,MUC,70.0,female,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,1,263,2,263,2,39,0,0,0,1
+M-AE,MUC,62.0,male,Acute leukaemia,haploidentical,RIC,PBSC,mild,refractory,0,666,1,223,0,666,1,1,0,0
+M-AF,MUC,56.0,male,NHL,haploidentical,RIC,PBSC,no,no steroids,1,51,2,51,1,51,0,0,1,0
+M-AG,MUC,61.0,male,MDS‎/MPS,haploidentical,RIC,PBSC,no,no steroids,1,53,2,53,2,10,0,0,0,1
+M-AH,MUC,59.0,male,MDS‎/MPS,haploidentical,RIC,PBSC,severe,refractory,1,200,1,0,1,200,0,0,1,1
+M-AI,MUC,51.0,female,Acute leukaemia,unrelated,RIC,PBSC,severe,refractory,0,602,1,27,0,602,0,0,,
+M-AJ,MUC,55.0,female,NHL,unrelated,RIC,PBSC,no,no steroids,1,32,2,32,2,8,1,0,,1
+M-AK,MUC,54.0,male,other,unrelated,Standard,BM,severe,refractory,0,603,1,78,0,603,0,1,1,1
+M-AL,MUC,51.0,female,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,596,0,596,0,596,1,1,0,0
+M-AM,MUC,50.0,male,MDS‎/MPS,sibling,Standard,PBSC,no,no steroids,0,665,0,665,0,665,1,1,1,1
+M-AN,MUC,57.0,female,other,unrelated,RIC,PBSC,mild,refractory,0,631,1,1,0,631,1,0,1,1
+M-AO,MUC,71.0,male,Acute leukaemia,unrelated,RIC,PBSC,mild,refractory,1,67,1,15,1,67,0,0,,
+M-AP,MUC,44.0,female,Acute leukaemia,unrelated,RIC,PBSC,severe,refractory,0,709,1,85,0,709,1,0,0,0
+M-AQ,MUC,53.0,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,1,413,2,413,2,339,0,0,,1
+M-AR,MUC,63.0,female,MDS‎/MPS,unrelated,RIC,PBSC,severe,responsive,1,151,1,49,1,151,1,1,,1
+M-AS,MUC,53.0,male,NHL,sibling,RIC,PBSC,no,no steroids,1,295,2,295,2,235,,,,0
+M-AT,MUC,68.0,female,MDS‎/MPS,unrelated,RIC,PBSC,severe,refractory,0,709,1,0,0,709,0,1,0,0
+M-AU,MUC,47.0,female,Acute leukaemia,unrelated,Standard,PBSC,no,no steroids,0,709,0,709,0,709,1,1,0,
+M-AV,MUC,38.0,male,Acute leukaemia,unrelated,RIC,PBSC,severe,refractory,0,709,0,709,0,709,,,,
+M-AW,MUC,54.0,male,NHL,unrelated,RIC,PBSC,severe,refractory,1,344,1,127,1,344,,,,
+M-AX,MUC,70.0,male,Acute leukaemia,unrelated,RIC,PBSC,severe,refractory,1,153,1,78,1,153,,,,
+M-AY,MUC,62.0,female,MDS‎/MPS,unrelated,RIC,PBSC,severe,refractory,0,709,1,39,0,709,,,,
+R-AA,RGB,60.7,male,Acute leukaemia,haploidentical,Standard,BM,mild,responsive,0,709,1,0,0,709,0,0,0,1
+R-AB,RGB,65.7,male,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,0,,1
+R-AC,RGB,67.1,female,Acute leukaemia,unrelated,Standard,PBSC,mild,responsive,0,709,1,0,0,709,0,1,0,0
+R-AD,RGB,60.6,female,Acute leukaemia,unrelated,RIC,PBSC,mild,responsive,0,709,1,0,0,709,1,1,1,0
+R-AE,RGB,66.3,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,0,,0
+R-AF,RGB,48.0,female,NHL,unrelated,RIC,PBSC,mild,responsive,0,709,1,3,0,709,0,0,,0
+R-AG,RGB,66.6,male,Acute leukaemia,haploidentical,RIC,BM,mild,responsive,0,709,1,0,0,709,1,0,,1
+R-AH,RGB,34.0,male,Acute leukaemia,unrelated,Standard,PBSC,no,no steroids,0,709,0,709,0,709,1,1,0,1
+R-AI,RGB,65.4,female,MDS‎/MPS,unrelated,RIC,PBSC,severe,refractory,1,91,1,0,1,91,0,0,,1
+R-AJ,RGB,65.7,female,Acute leukaemia,unrelated,RIC,PBSC,severe,refractory,0,709,1,0,0,709,0,0,,1
+R-AK,RGB,64.2,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,1,383,2,383,2,125,1,1,,1
+R-AL,RGB,68.7,female,Acute leukaemia,haploidentical,RIC,BM,no,no steroids,1,149,2,149,1,149,0,,,1
+R-AM,RGB,57.8,female,NHL,haploidentical,RIC,BM,mild,refractory,0,709,1,0,0,709,,,,1
+R-AN,RGB,46.0,female,Acute leukaemia,unrelated,RIC,PBSC,severe,refractory,1,261,1,0,1,261,0,0,,1
+R-AO,RGB,41.8,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,0,0,0
+R-AP,RGB,54.5,female,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,1,580,2,580,2,197,1,,1,1
+R-AQ,RGB,25.1,male,AA,unrelated,Standard,BM,no,no steroids,0,709,0,709,0,709,,,,1
+R-AR,RGB,53.9,male,Acute leukaemia,unrelated,Standard,PBSC,mild,responsive,0,709,1,0,0,709,1,0,1,0
+R-AS,RGB,53.4,female,Acute leukaemia,sibling,RIC,PBSC,severe,refractory,0,709,1,155,0,709,0,1,0,0
+R-AT,RGB,58.7,male,MDS‎/MPS,sibling,RIC,PBSC,severe,refractory,1,659,1,0,1,659,0,0,,1
+R-AU,RGB,56.9,male,MDS‎/MPS,sibling,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,0,,0
+R-AV,RGB,65.4,female,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,0,681,0,681,2,245,1,0,1,1
+R-AW,RGB,68.4,male,MDS‎/MPS,unrelated,RIC,PBSC,mild,responsive,0,667,1,1,2,667,1,1,,1
+R-AX,RGB,52.1,female,Acute leukaemia,unrelated,RIC,PBSC,mild,responsive,0,674,1,0,0,674,1,0,0,1
+R-AY,RGB,42.8,male,MDS‎/MPS,unrelated,RIC,PBSC,severe,responsive,0,658,1,0,0,658,1,0,1,0
+R-AZ,RGB,63.6,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,1,410,2,410,2,160,0,0,0,1
+R-BA,RGB,56.4,female,MDS‎/MPS,haploidentical,RIC,BM,severe,refractory,1,19,1,0,1,19,0,0,1,1
+R-BB,RGB,51.1,female,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,636,0,636,0,636,0,0,1,0
+R-BC,RGB,19.6,female,AA,unrelated,RIC,BM,no,responsive,0,631,0,631,0,631,,,0,0
+R-BD,RGB,60.1,female,NHL,haploidentical,RIC,BM,no,no steroids,0,611,0,611,2,71,,,,
+R-BE,RGB,61.3,male,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,0,603,0,603,0,603,0,0,,1
+R-BF,RGB,62.8,male,MDS‎/MPS,unrelated,RIC,PBSC,mild,responsive,0,559,1,0,0,559,0,0,1,0
+R-BG,RGB,55.1,male,Acute leukaemia,unrelated,RIC,PBSC,mild,responsive,1,165,1,50,1,165,0,1,0,1
+R-BH,RGB,60.1,male,NHL,sibling,RIC,BM,no,no steroids,0,709,0,709,0,709,1,0,,
+R-BI,RGB,62.6,male,MDS‎/MPS,sibling,RIC,PBSC,mild,responsive,0,709,1,35,0,709,0,1,,
+R-BJ,RGB,57.4,female,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,0,1,,
+R-BK,RGB,40.5,male,Acute leukaemia,sibling,Standard,PBSC,severe,responsive,0,709,1,0,0,709,0,1,,
+R-BL,RGB,50.5,female,Acute leukaemia,sibling,RIC,PBSC,mild,responsive,1,563,1,2,2,178,0,1,,
+R-BM,RGB,64.8,male,MDS‎/MPS,unrelated,RIC,PBSC,mild,refractory,1,228,1,1,1,228,0,1,,
+R-BN,RGB,27.3,male,Acute leukaemia,haploidentical,RIC,BM,no,no steroids,0,709,0,709,0,709,1,,,
+R-BO,RGB,56.6,male,NHL,unrelated,RIC,BM,severe,refractory,0,709,1,5,0,709,1,1,,
+R-BP,RGB,42.2,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,1,709,2,709,2,348,1,1,,
+R-BQ,RGB,36.4,male,Acute leukaemia,unrelated,Standard,BM,mild,responsive,0,709,1,0,0,709,1,1,,
+R-BR,RGB,69.3,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,1,,
+R-BS,RGB,42.4,female,Acute leukaemia,unrelated,RIC,PBSC,mild,refractory,0,709,1,7,0,709,1,,,
+R-BT,RGB,65.5,female,MDS‎/MPS,unrelated,RIC,PBSC,mild,responsive,1,238,1,3,1,238,0,1,,
+R-BU,RGB,27.5,female,other,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,1,0,,
+R-BV,RGB,48.0,male,NHL,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,2,530,1,1,,
+R-BW,RGB,54.6,male,MDS‎/MPS,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,0,,,
+R-BX,RGB,65.9,female,Acute leukaemia,unrelated,RIC,PBSC,mild,responsive,1,431,1,3,2,392,0,1,,
+R-BY,RGB,58.2,male,Acute leukaemia,unrelated,RIC,PBSC,no,no steroids,0,709,0,709,0,709,0,,,
+R-BZ,RGB,47.8,male,Acute leukaemia,unrelated,RIC,BM,severe,refractory,0,709,1,17,0,709,0,1,,
+R-CA,RGB,57.1,male,NHL,unrelated,RIC,PBSC,no,no steroids,1,709,2,709,2,9,1,1,,

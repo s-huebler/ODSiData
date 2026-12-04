@@ -12,59 +12,253 @@ library(janitor)
 library(readxl)
 library(lubridate)
 library(stringr)
+
+raw_dir <- "~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/Raw_metadata"
 ```
+
+# Sources
+
+OrbergMO is the MO16S batch of Orberg et al. 2024 (Nature Cancer; paper and supplement in `Orberg2024/Manuscript/`). Four files are read below. Where each one comes from:
+
+-   **`meta_samples.tsv`** (one row per sequencing run). ENA read-run report for the study's ENA project PRJEB53547 (secondary accession ERP138358). Holds the MO16S, SJ16S and MOITS runs; only the 16S runs are kept here, and only MO goes into the final table.
+-   **`meta_clinical1.xlsx`** (one row per stool sample). The authors' sample mapping file `metadata/mapping_16S_ITS.xlsx` from the GitHub repository `ahiergeist/gvhd_16S_ITS_WSM` (a submodule of `guardianre/MOFA-in-allo-SCT`, the repository named in the paper's Code availability statement). Same 270 rows and values; only re-saved locally. Supplies patient, center, sampling day and time point, anti-infective therapy and the GvHD status at the time of each sample.
+-   **`meta_clinical4.csv`** (one row per patient, ONE-YEAR follow-up). Byte-identical to `metadata/patient_characteristics_cleaned.csv` in the authors' GitHub repository `rujinlong/gvhd_MOFA` (also a submodule of `guardianre/MOFA-in-allo-SCT`). That file is written by the repository's `metadata/clean_metadata_patients.R` from `Patient Characteristics.xlsx` (dated 2022-11-15; the same table is kept here as `meta_clinical3.xlsx`). Supplies the covariates (age, sex, disease, graft, donor, conditioning, TBI, HCT-CI, steroid response) and the exact GI-GvHD onset day counted from transplant day 0.
+-   **`orberg2024_source_data_fig5_edfig6.csv`** (one row per patient, TWO-YEAR follow-up). The paper's Source Data workbook (`43018_2023_669_MOESM4_ESM.xlsx`), worksheet "Fig. 5, ED Fig. 6", saved as CSV. Row 2 of the file holds the authors' column descriptions and is skipped. All three time columns are "Days after d21 post Tx", so day after transplant = time + 21. In `Time1` (GvHD) a value of 0 is a placeholder for GvHD that started on or before day 21. This is the outcome table the paper analysed; its death, TRM and relapse events agree for all 78 patients with the authors' own `metadata/OS_TRM_Relapse_2022-11-15.csv` in `rujinlong/gvhd_MOFA`.
+
+Files kept in `Raw_metadata/` but not read here: `meta_clinical2.xlsx` (byte-identical to `metadata/mapping_wsm.xlsx` in `ahiergeist/gvhd_16S_ITS_WSM`, the shotgun sample map), `meta_clinical3.xlsx` (the xlsx source of `meta_clinical4.csv`, see above), and `processing.Rmd` / `processed.rds` (the authors' downstream 16S/ITS analysis and phyloseq object, checked at the end).
 
 # Reading
 
-The clinical data comes from mapping_wsm from the supplementary material.
-
 ```{r}
-orberg_samples_raw <- read_tsv(file="~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/Raw_metadata/meta_samples.tsv")%>%
+# 1. ENA run report: one row per run; keep the 16S runs (MO16S and SJ16S).
+ena_runs_raw <- read_tsv(file.path(raw_dir, "meta_samples.tsv"),
+                         show_col_types = FALSE) %>%
   filter(grepl("16S", sample_alias))
 
-orberg_outcomes <- read_csv(file = "~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/Raw_metadata/meta_clinical4.csv")
+# 2. Authors' sample mapping (mapping_16S_ITS.xlsx): one row per stool sample.
+sample_clinical_raw <- read_xlsx(file.path(raw_dir, "meta_clinical1.xlsx"))
 
-orberg_clinical_raw <- read_xlsx("~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/Raw_metadata/meta_clinical1.xlsx")
+# 3. Authors' one-year patient table (patient_characteristics_cleaned.csv).
+patients_1yr_raw <- read_csv(file.path(raw_dir, "meta_clinical4.csv"),
+                             show_col_types = FALSE)
+
+# 4. Paper Source Data, sheet "Fig. 5, ED Fig. 6": two-year patient outcomes.
+#    Row 1 is the header, row 2 the authors' column descriptions (skipped).
+paper_file <- file.path(raw_dir, "orberg2024_source_data_fig5_edfig6.csv")
+paper_header <- names(read_csv(paper_file, n_max = 0, show_col_types = FALSE))
+patients_paper_raw <- read_csv(paper_file, skip = 2, col_names = paper_header,
+                               show_col_types = FALSE)
 ```
 
 # Cleaning
 
+## Samples and sample-level clinical data
+
 ```{r}
-orberg <- orberg_samples_raw %>%
-  mutate(batch = ifelse(grepl("MO", sample_alias), 
-                        "MO", "SJ"))%>%
-  select(run_accession, batch, sample_alias, sample_title)%>%
-  left_join(orberg_clinical_raw %>%
-              select(sample_title = Project_ID,
-                     Patient,
-                     Center,
-                     Day = Time.num,
-                     Timepoint,
-                     Antibiotic_therapy,
-                     Antifungal_therapy,
-                     Antiviral_therapy,
-                     Prophylaxe,
-                     Current_GVHD_Grade=GVHD_012),
-            by = "sample_title"
+samples_16S <- ena_runs_raw %>%
+  mutate(batch = ifelse(grepl("MO", sample_alias), "MO", "SJ")) %>%
+  select(run_accession, batch, sample_alias, sample_title)
+
+sample_clinical <- sample_clinical_raw %>%
+  select(sample_title = Project_ID,
+         Patient,
+         Center,
+         Day = Time.num,
+         Timepoint,
+         Antibiotic_therapy,
+         Antifungal_therapy,
+         Antiviral_therapy,
+         Prophylaxe,
+         Current_GVHD_Grade = GVHD_012) %>%
+  # Time.num is the authors' numeric sort key, not always a sampling day. POST
+  # samples are "≥ Day +35" in the authors' Timepoint2 and Day columns (paper:
+  # "time-points after day 35 were combined to a single timepoint"), so they
+  # get "35+" instead of 35. Day is therefore character. The harmonizer
+  # blanks "35+" to NA (decided with Sophie 2026-12-03). DONOR (-50) and IDX
+  # (-25) are also sort keys; they are blanked at harmonization.
+  mutate(Day = if_else(Timepoint %in% "POST", "35+", as.character(Day)))
+```
+
+## Paper outcomes on the transplant-day scale
+
+Every time is converted to days after transplant (time + 21). GvHD onsets that the Source Data records as 0 (on or before day 21) get no paper day; their exact day comes from the one-year table. Codes are put on the scale of `meta_clinical4.csv` so the two can be compared and merged, with one exception: GI-GvHD no / mild / severe = 0 / 1 / 3, where 3 is the midpoint of the grades 2 to 4 that "severe" covers (paper Methods: severe = GI-GvHD grade 2 to 4). `meta_clinical4.csv`'s `GvHD` codes severe as 2, so it is recoded 2 -\> 3 wherever it is compared with or used in place of the paper grade; stem cell source PBSC / BM = `Graft_type` 0 / 1; donor unrelated / sibling / haploidentical = `Donor_type` 0 / 1 / 2; conditioning RIC / Standard = `Conditioning_Regimen` 0 / 1.
+
+```{r}
+patients_paper <- patients_paper_raw %>%
+  transmute(
+    Patient = ID,
+    paper_GI_GvHD_grade = case_when(`GI-GvHD` == "no"     ~ 0,
+                                    `GI-GvHD` == "mild"   ~ 1,
+                                    `GI-GvHD` == "severe" ~ 3),
+    paper_gvhd_onset_day = if_else(Comp1GvH1Death2 == 1 & Time1 > 0,
+                                   Time1 + 21, NA_real_),
+    paper_death = OS,
+    paper_death_day = if_else(OS == 1, Time + 21, NA_real_),
+    paper_last_followup_day = Time + 21,
+    paper_relapse = as.numeric(Comp2TRM1Relapse2 == 2),
+    paper_relapse_day = if_else(Comp2TRM1Relapse2 == 2, Time2 + 21, NA_real_),
+    paper_TRM = as.numeric(Comp2TRM1Relapse2 == 1),
+    paper_TRM_day = if_else(Comp2TRM1Relapse2 == 1, Time2 + 21, NA_real_),
+    paper_graft_type = case_when(`Stem cell source` == "PBSC" ~ 0,
+                                 `Stem cell source` == "BM"   ~ 1),
+    paper_donor_type = case_when(`Donor Type` == "unrelated"      ~ 0,
+                                 `Donor Type` == "sibling"        ~ 1,
+                                 `Donor Type` == "haploidentical" ~ 2),
+    paper_conditioning = case_when(Conditioning == "RIC" ~ 0,
+                                   Conditioning %in% c("Standard", "MAC") ~ 1)
+  )
+```
+
+## Conflicts between the two patient tables
+
+Comparison of `meta_clinical4.csv` (one year) with the paper Source Data (two years) for the 74 OrbergMO patients, and the source each final value is taken from. Rule: GI-GvHD grade from the paper, GI-GvHD onset day from the one-year table (exact, counted from day 0) with the paper as fallback, death / relapse / TRM and their days from the paper, covariates from the one-year table with the paper filling gaps. The original one-year columns stay in the TSV unchanged (the one-year GI-GvHD grade as `GvHD_1yr_table`, still on its own 0 / 1 / 2 scale, 2 = severe; `GVHD_Grade` uses 0 / 1 / 3).
+
+GI-GvHD
+
+-   M-AR: one-year table grade 1 (mild), paper "severe". Final `GVHD_Grade` 3 (paper). Onset day 70 in both.
+-   M-AV: one-year row is empty apart from age, sex, disease and one-year survival; paper GI-GvHD "severe" and steroid-refractory, but the paper's competing-events column has no GvHD event (censored at day 730). Final `GVHD_Grade` 3 (paper GI-GvHD column); `GVHD_onset_day` NA (neither source gives one).
+-   M-AY: one-year `Onset_days` missing; paper onset day 60. Final `GVHD_onset_day` 60 (paper).
+-   Not conflicts: 18 patients have paper `Time1` = 0, the placeholder for onset on or before day 21 (M-AH, M-AT, R-AA, R-AC, R-AD, R-AG, R-AI, R-AJ, R-AM, R-AN, R-AR, R-AT, R-AX, R-AY, R-BA, R-BF, R-BK, R-BQ). Final `GVHD_onset_day` = one-year `Onset_days` (days 9 to 21).
+
+Death
+
+-   M-AF: one-year alive at day 365; paper died day 72. Final died, day 72 (paper).
+-   M-AJ: one-year alive at day 365; paper died day 53. Final died, day 53 (paper).
+-   R-BG: one-year alive at day 365; paper died day 186. Final died, day 186 (paper).
+-   M-AR: both died; one-year day 204, paper day 172. Final day 172 (paper).
+-   M-AS: both died; one-year day 365, paper day 316. Final day 316 (paper).
+-   M-AI: one-year code 2 (last day 335); paper alive, followed to day 623. Final alive, last follow-up day 623 (paper).
+-   M-AQ: one-year code 2 (last day 305); paper died day 434. Final died, day 434 (paper).
+-   Not conflicts (follow-up beyond one year, paper only): deaths of R-AK (day 404), R-AZ (431), R-BX (452), R-BL (584), R-AP (601), R-AT (680), R-BP (730) and R-CA (730).
+
+Relapse
+
+-   M-AJ: one-year no relapse; paper relapse day 29. Final relapse, day 29 (paper).
+-   M-AQ: one-year no relapse (censored day 305); paper relapse day 360. Final relapse, day 360 (paper).
+-   M-AS: one-year no relapse (day 150, flagged approximate); paper relapse day
+    256. Final relapse, day 256 (paper).
+-   R-AV: one-year no relapse; paper relapse day 266. Final relapse, day 266 (paper).
+-   R-AW: one-year relapse day 59; paper relapse day 688. Final day 688 (paper). Largest disagreement in the two tables.
+-   M-AG: one-year relapse with no day; paper day 31. Final day 31 (paper).
+-   R-AK: one-year relapse day 153; paper day 146. Final day 146 (paper).
+-   Not conflicts: M-AD relapse day 60 in both (approximate in the one-year table); relapses after one year, paper only: R-BP (day 369), R-BX (413), R-BV (551).
+
+TRM (death without prior relapse; the paper's competing event to relapse)
+
+-   M-AF: one-year no TRM; paper TRM day 72. Final TRM (paper).
+-   M-AO: one-year no TRM and no relapse although died day 88; paper TRM day
+    88. Final TRM (paper).
+-   R-BG: one-year no TRM; paper TRM day 186. Final TRM (paper).
+-   M-AS: one-year TRM; paper relapse first (day 256), then death (day 316). Final no TRM, relapse (paper).
+-   Not conflicts: TRM after one year, paper only: R-AT (day 680).
+
+Covariates
+
+-   M-AV: one-year `Graft_type`, `Donor_type` and `Conditioning_Regimen` missing; paper PBSC, unrelated, RIC. Final 0, 0, 0 (paper). `TBI` and `HCT_CI` stay missing (not in the paper sheet).
+-   Not conflicts: age and sex agree for all patients; graft, donor and conditioning codes agree for every patient with both values (paper "Standard" conditioning = one-year code 1); steroid response agrees with `Steroidrefractory` (responsive 0, refractory 1, no steroids 2).
+
+```{r}
+# Reproduce the list above from the data. Each table should match the bullets.
+compare <- patients_1yr_raw %>%
+  inner_join(patients_paper, by = c("Project_ID" = "Patient"))
+
+compare %>%
+  filter(is.na(GvHD) | if_else(GvHD == 2, 3, GvHD) != paper_GI_GvHD_grade |
+           (!is.na(paper_gvhd_onset_day) & paper_gvhd_onset_day != Onset_days) |
+           (GvHD > 0 & is.na(Onset_days))) %>%
+  select(Project_ID, GvHD, paper_GI_GvHD_grade, Onset_days, paper_gvhd_onset_day)
+
+compare %>%
+  filter(survival_1yr_overall == 2 |
+           (survival_1yr_overall == 1) != (paper_death == 1 & paper_death_day <= 365) |
+           (survival_1yr_overall == 1 & survival_1yr_days != paper_death_day)) %>%
+  select(Project_ID, survival_1yr_overall, survival_1yr_days,
+         paper_death, paper_death_day, paper_last_followup_day)
+
+compare %>%
+  filter((Relapse == 1) != (paper_relapse == 1 & paper_relapse_day <= 365) |
+           (Relapse == 1 & (is.na(Relapse_days) | Relapse_days != paper_relapse_day))) %>%
+  select(Project_ID, Relapse, Relapse_days, Relapse_days_only_approx,
+         paper_relapse, paper_relapse_day)
+
+compare %>%
+  filter((TRM_1yr == 1) != (paper_TRM == 1 & paper_TRM_day <= 365)) %>%
+  select(Project_ID, TRM_1yr, paper_TRM, paper_TRM_day, paper_relapse_day)
+```
+
+## Merged patient table
+
+```{r}
+patients_merged <- patients_1yr_raw %>%
+  left_join(patients_paper, by = c("Project_ID" = "Patient")) %>%
+  mutate(
+    # GI-GvHD: grade from the paper (falls back to the one-year table), onset
+    # day from the one-year table when it records GI-GvHD (exact, from day 0),
+    # else from the paper. No onset day for patients without GI-GvHD.
+    GvHD_1yr_table = GvHD,
+    # One-year severe (2) is recoded to the midpoint 3 before the fallback.
+    GVHD_Grade = coalesce(paper_GI_GvHD_grade, if_else(GvHD == 2, 3, GvHD)),
+    GVHD = if_else(GVHD_Grade == 0, 0, 1),
+    GVHD_onset_day = if_else(
+      GVHD == 1,
+      coalesce(if_else(GvHD > 0, Onset_days, NA_real_),
+               paper_gvhd_onset_day),
+      NA_real_
+    ),
+    # Covariates: one-year table, paper fills gaps (M-AV).
+    Graft_type = coalesce(Graft_type, paper_graft_type),
+    Donor_type = coalesce(Donor_type, paper_donor_type),
+    Conditioning_Regimen = coalesce(Conditioning_Regimen, paper_conditioning),
+    # Two-year outcomes from the paper, in days after transplant.
+    death_2yr = paper_death,
+    death_day_2yr = paper_death_day,
+    last_followup_day_2yr = paper_last_followup_day,
+    relapse_2yr = paper_relapse,
+    relapse_day_2yr = paper_relapse_day,
+    TRM_2yr = paper_TRM,
+    TRM_day_2yr = paper_TRM_day
   ) %>%
-  left_join(orberg_outcomes,
-            by = c("Patient"="Project_ID"))%>%
-  mutate(GVHD_Grade = GvHD,
-         GVHD = ifelse(GvHD == 0, 0, 1))%>%
-  select(-GvHD)
+  select(-GvHD, -starts_with("paper_"))
 ```
 
+# Join
+
 ```{r}
+orberg <- samples_16S %>%
+  left_join(sample_clinical, by = "sample_title") %>%
+  left_join(patients_merged, by = c("Patient" = "Project_ID"))
+
 orbergMO_qiime <- orberg %>%
-  filter(batch == "MO")%>%
-  mutate(across(where(is.character), ~ na_if(.x, "missing")))
-
-names(orbergMO_qiime)[1]<- "sample-id"
+  filter(batch == "MO") %>%
+  mutate(across(where(is.character), ~ na_if(.x, "missing"))) %>%
+  mutate(`sample-id` = run_accession) %>%
+  relocate(`sample-id`, .before = run_accession)%>%
+  select(-run_accession)%>%
+  # Original 33 columns first, in their earlier order; new columns after.
+  relocate(GvHD_1yr_table, GVHD_onset_day,
+           death_2yr, death_day_2yr, last_followup_day_2yr,
+           relapse_2yr, relapse_day_2yr, TRM_2yr, TRM_day_2yr,
+           .after = last_col())
 ```
 
 ```{r}
-# antibiotic, antifungal, antiviral, and prolaxye all vary by time
-patients <- orbergMO_qiime %>% select(-c(`sample-id`, sample_alias, sample_title, Current_GVHD_Grade, Day, Timepoint, Antibiotic_therapy, Antifungal_therapy))%>%distinct()%>%arrange(Patient)
+# Checks: 269 MO runs, unique sample-id, every patient found in both tables.
+stopifnot(nrow(orbergMO_qiime) == 269,
+          !any(duplicated(orbergMO_qiime$`sample-id`)),
+          all(orbergMO_qiime$Patient %in% patients_1yr_raw$Project_ID),
+          all(orbergMO_qiime$Patient %in% patients_paper_raw$ID))
+```
+
+```{r}
+# antibiotic, antifungal, antiviral, and prophylaxe all vary by time
+patients_check <- orbergMO_qiime %>%
+  select(-c(`sample-id`, sample_alias, sample_title, Current_GVHD_Grade, Day,
+            Timepoint, Antibiotic_therapy, Antifungal_therapy, 
+            Patient_Age, Antiviral_therapy, Prophylaxe)) %>%
+  distinct() %>%
+  arrange(Patient)
+
+table(table(patients_check$Patient))
 ```
 
 ```{r}
@@ -74,9 +268,5 @@ write_tsv(orbergMO_qiime, file = "/Users/sophiehuebler/Documents/ODSi/ODSiData/O
 # Check against processed data
 
 ```{r}
-og_ps_orberg <- read_rds("/Users/sophiehuebler/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/Raw_metadata/processed.rds")
-```
-
-```{r}
-og_orberg <- unclass(og_ps_orberg@sam_data)%>%as.data.frame()
+og_ps_orberg <- read_rds(file.path(raw_dir, "processed.rds"))
 ```
