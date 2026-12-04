@@ -170,6 +170,21 @@ mutate(gvhd_prophylaxis = case_match(GVHD.Prophylaxis,
          )
 ```
 
+# Correction: P29 transplant date
+
+P29's `timepoint` (days after transplant, from the authors' sample table) is 14 days larger than `sampling_date` minus the registry `transplant_date` on all three of its samples (pre: -12 vs -26; w4: 31 vs 17; w5: 35 vs 21). For 28 of the 30 patients the two agree exactly (P24 differs by 1 day and is left alone). A constant offset on every sample points to one wrong date per patient, and the sample titles (w4, w5 = weeks 4 and 5 after transplant) fit the `timepoint` days. Decided with Sophie 2026-12-04: assume the registry transplant date is wrong and that P29 was transplanted 14 days earlier, on 20-03-2012 (registry value 03-04-2012). Day relative to transplant is what the downstream analysis uses, and `timepoint` gives the more plausible days.
+
+The registry's survival times (`tte_death`, `tte_tx_death`, `tte_relapse`, `censor`) count from the registry transplant date, so they are shifted by +14 days for P29 to stay on the corrected scale (P29 is alive without relapse, so only its follow-up time changes, 1647.7 -\> 1661.7 days). `agvhd_date` is a calendar date and needs no change; its day after transplant becomes 34 instead of 20.
+
+```{r}
+ingham_meta_qiime <- ingham_meta_qiime %>%
+  mutate(
+    across(c(tte_death, tte_tx_death, tte_relapse, censor),
+           ~ if_else(patient %in% "P29", .x + 14, .x)),
+    transplant_date = if_else(patient %in% "P29", "20-03-2012", transplant_date)
+  )
+```
+
 ```{r}
 save(ingham_meta_qiime, file = "/Users/sophiehuebler/Documents/ODSi/ODSiData/Ingham2019/Metadata/ingham_meta_qiime.Rdata")
 write_tsv(ingham_meta_qiime, file = "/Users/sophiehuebler/Documents/ODSi/ODSiData/Ingham2019/Metadata/ingham_meta_qiime.tsv")
