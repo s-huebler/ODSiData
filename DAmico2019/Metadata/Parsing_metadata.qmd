@@ -15,11 +15,19 @@ samples <- read_csv(file = "~/Documents/ODSi/ODSiData/DAmico2019/Metadata/Raw_me
 
 ```{r}
 
+# Day of the PRE (pre-HSCT) sample relative to transplant, read off Figure 1 of
+# D'Amico et al. 2019 (per-patient sampling timeline), to within about half a day.
+# The paper gives no exact PRE days and does not say whether PRE was taken before
+# or during conditioning, so the figure is the only timing source.
+# Corrected 2026-12-04 after the paper audit: seven entries were misread before
+# (old values E6 -12, P8 -12, P4 -8, P3 -18, P2 -7, P7 -1.5, P6 -8).
+# The seven PRE samples at exactly -7 (E9, E5, E3, E2, E1, P6, P1) sit on the
+# pre-conditioning / conditioning boundary; their bin depends on this reading.
 pre_hsct_estimates <- tibble(
   Patient = c("E10", "E9", "E8", "E7", "E6", "E5", "E4", "E3", "E2", "E1",
               "P10", "P9", "P8", "P7", "P6", "P5", "P4", "P3", "P2", "P1"),
-  estimated_pre_day = c(-12, -7, -8, -8, -12, -7, -9, -7, -7, -7,
-                        -8, -9, -12, -1.5, -8, -9, -8, -18, -7, -7)
+  estimated_pre_day = c(-12, -7, -8, -8, -5, -7, -9, -7, -7, -7,
+                        -8, -9, -5, 0, -7, -9, -5, -15, -4, -7)
 )
 
 samples2 <- samples %>%
