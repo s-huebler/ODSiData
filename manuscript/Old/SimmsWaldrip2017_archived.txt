@@ -1,0 +1,254 @@
+ARCHIVED LaTeX SOURCE -- Simms-Waldrip2017
+Removed from the AnalysisSubCohort / Manuscript build on 2026-12-04.
+Study: Simms-Waldrip et al. 2017, Biol Blood Marrow Transplant.
+  "Antibiotic-Induced Depletion of Anti-inflammatory Clostridia Is Associated with
+   the Development of Graft-versus-Host Disease in Pediatric SCT Patients"
+BioProject PRJNA283642 / SRA SRP058320
+Bib key available in references.bib: simms-waldrip2017antibiotic-induced-6fe
+  (the row below still carries the old "{.}" placeholder key)
+
+TO RESTORE: paste each block back into the file named in its header.
+Rows go back in alphabetical position, i.e. between Liu2017 and Spindelboeck2021
+(which is where Orberg2024 now sits).
+
+STILL IN THE REPO, not removed and not needed from this archive:
+  - supplement/processing/Proc_SimmsWaldrip2017.tex (file left in place, now
+    only reached via supplement/Sup_SequenceProcessing.tex)
+  - the Simms-Waldrip2017 blocks in taxa-dictionary.tex (left in place; unused
+    macro definitions are harmless)
+  - supplement/Sup_SequenceProcessing.tex subsubsection + input
+  - supplement/Sup_GVHDAscertainment.tex table row
+Copies of all four are included below anyway, so this file is a complete restore kit.
+
+%======================================================================
+% tables/Tab_StudySummary.tex  -- Table 1 row
+%======================================================================
+\refcell{Simms-Waldrip2017}{.}{PRJNA283642} & 8 children undergoing allo-SCT & Prospective study characterizing the gut microbiome after allo-SCT using different assay techniques. & Patients who developed GVHD showed significant decline in anti-inflammatory \textit{Clostridia}.\\
+
+%======================================================================
+% tables/Tab_SequencingCharacteristics.tex  -- Table 2 row (2 source lines)
+%======================================================================
+Simms-Waldrip2017 & Roche 454 \& Illumina HiSeq & V4 %Need to check whether this is actually V4-V5 
+& 563 F; 926BS R & Single-end pyro \& single-end & (\tbd/ \tbd)\\
+
+%======================================================================
+% AnalysisSubCohort.tex  -- \section{Simms-Waldrip2017}
+%======================================================================
+\section{Simms-Waldrip2017}
+\subsection{Summary}
+is two-cohort prospective pilot study used three complementary assays to characterize gut microbiome changes after allo-SCT in pediatric patients who did and did not develop GVHD. The combined cohort comprised 8 children from Children's Medical Center Dallas and 7 children from Cincinnati Children's Hospital, after recipients older than 18 years were excluded at both sites. Bacterial group quantitative PCR (qPCR) was performed in both cohorts to track absolute bacterial abundance over time. 16S rRNA gene sequencing was performed on the Dallas samples only, to allow comparison with prior adult studies that reported relative abundance. Metagenomic shotgun sequencing (MSS) was performed on a single sample per patient (8 Dallas and 5 Cincinnati patients) to resolve taxa at the species level and to characterize functional pathways and antibiotic resistance genes. Bacterial group qPCR uses primers targeting 16S rRNA gene sequences shared by a defined phylogenetic group, so each assay returns gene copies per gram of feces for the group as a whole rather than for an individual taxon. Three groups were quantified. CLEPT (Clostridium leptum group, clostridial cluster IV, approximating Ruminococcaceae) and EREC (Eubacterium rectale and Clostridium coccoides group, clostridial cluster XIVa, approximating Lachnospiraceae) served as markers of anti-inflammatory Clostridia (AIC), and ENTERO (Enterobacteriaceae) served as a marker of proinflammatory bacteria. The temporal slope of each group was compared between GVHD and non-GVHD patients using linear mixed-effect models. In the combined cohort, declines in CLEPT and EREC, of up to 10 log-fold before diagnosis, were significantly associated with GVHD, whereas changes in ENTERO were not. 16S sequencing showed a consistent, though descriptive, decrease in the relative abundance of Clostridiales in GVHD patients, and MSS identified specific AIC species that were depleted in GVHD patients. Cumulative total and anti-anaerobic antibiotic exposure were also significantly associated with the development of GVHD. Follow-up analyses were conducted in murine models.
+
+The 16S subcohort comprised 24 samples from 8 Dallas patients, 3 of whom developed GVHD. Samples from 7 patients were sequenced on the Roche 454 Titanium platform, and samples from 1 patient were sequenced on an Illumina HiSeq 2000. Fecal samples were collected at admission for SCT and roughly every 7 days thereafter until engraftment or, in patients who developed GVHD, until its resolution. Engraftment was defined as an absolute neutrophil count of at least 500 per mm$^3$ on 3 consecutive days. GVHD was defined as biopsy-confirmed intestinal GVHD or high-stage (stage 2 to 4) skin or liver GVHD, staged according to the Glucksberg criteria. Non-GVHD patients were required to have no GVHD in any organ through day +100 and to survive to at least day +100. All 3 Dallas GVHD patients had biopsy-confirmed lower gastrointestinal GVHD of gut stage 1, one with concurrent stage 3 skin involvement.
+\subsection{Identified microbial taxa}
+\begin{itemize}
+  \item CLEPT (\taxClostridiumLeptumGroup): Depleted in GVHD patients over time (qPCR) in the Dallas, Cincinnati, and combined cohorts.
+  \item EREC (\taxEubacteriumRectaleGroup): Depleted in GVHD patients over time (qPCR) in the Cincinnati and combined cohorts, and non-significantly depleted in the Dallas cohort alone.
+  \item ENTERO (\taxEnterobacteriaceae): Not significantly associated with GVHD (qPCR), with opposite non-significant trends in the two cohorts. Enriched in GVHD (MSS).
+  \item \taxClostridiales: Depleted in GVHD (16S), reported descriptively without a formal test.
+  \item \taxEnterococcusSpp and \taxNeisseriaceae: Enriched in GVHD (MSS).
+  \item \taxBacteroidetes and \taxActinobacteria (\taxBifidobacteriumSpp): Depleted in GVHD (MSS).
+  \item \taxRuminococcusGnavus, \taxRtorques, and \taxBlautiaUnclassified: Depleted in GVHD (MSS).
+  \item \taxClostridiumBolteae: Depleted in GVHD in the Dallas-only subanalysis (MSS).
+  \item \taxLactobacillusSpp, including \taxLactobacillusRhamnosus: Depleted in GVHD in the Cincinnati-only subanalysis (MSS).
+\end{itemize}
+\subsection{Processing}
+\input{supplement/processing/Proc_SimmsWaldrip2017}
+
+%======================================================================
+% supplement/processing/Proc_SimmsWaldrip2017.tex  -- whole file
+%======================================================================
+% =====================================================================
+% supplement/processing/Proc_SimmsWaldrip2017.tex
+% Per-study sequence processing notes for Simms-Waldrip2017.
+% Inserted with \input{supplement/processing/Proc_SimmsWaldrip2017} by: AnalysisSubCohort.tex (Processing subsection), supplement/Sup_SequenceProcessing.tex
+% Edit the content here only; every host document picks up the change.
+% =====================================================================
+
+\begin{itemize}
+    \item \textbf{Fetch:} xxx from SRA SRP058320
+    \item \textbf{Import:}
+    \item \textbf{Trim:} Pyro preprocessing with 454 life science primers and then QIIME 2 cutadapt
+    \begin{itemize}
+        \item 454 Life sciences primer A (forward)
+        \item Forward primer (563 Fwd): AYTGGGYDTAAAGNG
+        \item 454 Life sciences primer B (reverse)
+        \item Reverse primer (926BS Rev): CCGTCAATTYYTTTRAGTTT
+    \end{itemize}
+    \item \textbf{Denoise:}xx
+\end{itemize}
+
+%======================================================================
+% supplement/Sup_SequenceProcessing.tex  -- subsubsection + input
+%======================================================================
+\subsubsection*{Simms-Waldrip2017}
+\input{supplement/processing/Proc_SimmsWaldrip2017}
+
+%======================================================================
+% supplement/Sup_GVHDAscertainment.tex  -- table row
+%======================================================================
+Simms-Waldrip2017  & \tbd & \tbd & \tbd & \tbd \\
+
+%======================================================================
+% taxa-dictionary.tex  -- lineage definitions block
+%======================================================================
+% --------------------------------------------------------------------------
+% New Lineages added for Simms-Waldrip2017 summary
+% --------------------------------------------------------------------------
+
+% qPCR groups (Simms-Waldrip2017). These are phylogenetic groups targeted by
+% group-specific 16S primers, not formal taxonomic ranks; colored as family
+% because each approximates one family.
+\newcommand{\taxLineClostridiumLeptumGroup}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Clostridia\textCR%
+Order: Clostridiales\textCR%
+Phylogenetic group: Clostridium leptum group (clostridial cluster IV)\textCR%
+Approximates family: Ruminococcaceae\textCR%
+Measured as qPCR group CLEPT%
+}
+
+\newcommand{\taxLineEubacteriumRectaleGroup}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Clostridia\textCR%
+Order: Clostridiales\textCR%
+Phylogenetic group: Eubacterium rectale / Clostridium coccoides group (clostridial cluster XIVa)\textCR%
+Approximates family: Lachnospiraceae\textCR%
+Measured as qPCR group EREC%
+}
+
+\newcommand{\taxLineBacteroidetes}{%
+Domain: Bacteria\textCR%
+Phylum: Bacteroidetes (now Bacteroidota)%
+}
+
+\newcommand{\taxLineActinobacteria}{%
+Domain: Bacteria\textCR%
+Phylum: Actinobacteria (now Actinomycetota)%
+}
+
+\newcommand{\taxLineBifidobacterium}{%
+Domain: Bacteria\textCR%
+Phylum: Actinobacteria\textCR%
+Class: Actinobacteria\textCR%
+Order: Bifidobacteriales\textCR%
+Family: Bifidobacteriaceae\textCR%
+Genus: Bifidobacterium\textCR%
+Species: not specified%
+}
+
+\newcommand{\taxLineNeisseriaceae}{%
+Domain: Bacteria\textCR%
+Phylum: Proteobacteria\textCR%
+Class: Betaproteobacteria\textCR%
+Order: Neisseriales\textCR%
+Family: Neisseriaceae%
+}
+
+\newcommand{\taxLineRuminococcusGnavus}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Clostridia\textCR%
+Order: Clostridiales\textCR%
+Family: Lachnospiraceae\textCR%
+Genus: Ruminococcus (as reported; now Mediterraneibacter)\textCR%
+Species: Ruminococcus gnavus%
+}
+
+\newcommand{\taxLineRuminococcusTorques}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Clostridia\textCR%
+Order: Clostridiales\textCR%
+Family: Lachnospiraceae\textCR%
+Genus: Ruminococcus (as reported; now Mediterraneibacter)\textCR%
+Species: Ruminococcus torques%
+}
+
+\newcommand{\taxLineBlautiaUnclassified}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Clostridia\textCR%
+Order: Clostridiales\textCR%
+Family: Lachnospiraceae\textCR%
+Genus: Blautia\textCR%
+Species: unclassified (reported as Blautia unclassified)%
+}
+
+\newcommand{\taxLineClostridiumBolteae}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Clostridia\textCR%
+Order: Clostridiales\textCR%
+Family: Lachnospiraceae\textCR%
+Genus: Clostridium cluster XIVa (as reported; now Enterocloster)\textCR%
+Species: Clostridium bolteae%
+}
+
+\newcommand{\taxLineLactobacillusRhamnosus}{%
+Domain: Bacteria\textCR%
+Phylum: Firmicutes\textCR%
+Class: Bacilli\textCR%
+Order: Lactobacillales\textCR%
+Family: Lactobacillaceae\textCR%
+Genus: Lactobacillus (as reported; now Lacticaseibacillus)\textCR%
+Species: Lactobacillus rhamnosus%
+}
+
+%======================================================================
+% taxa-dictionary.tex  -- named command block
+%======================================================================
+% --------------------------------------------------------------------------
+% New Commands added for Simms-Waldrip2017 summary
+% --------------------------------------------------------------------------
+
+% qPCR groups
+\DeclareRobustCommand{\taxClostridiumLeptumGroup}{%
+  \taxonTooltip{\taxFamily{\textit{Clostridium leptum} group}}{Clostridium leptum group}{\taxLineClostridiumLeptumGroup}\xspace}
+
+\DeclareRobustCommand{\taxEubacteriumRectaleGroup}{%
+  \taxonTooltip{\taxFamily{\textit{Eubacterium rectale}/\textit{Clostridium coccoides} group}}{Eubacterium rectale/Clostridium coccoides group}{\taxLineEubacteriumRectaleGroup}\xspace}
+
+% Phyla
+\DeclareRobustCommand{\taxBacteroidetes}{%
+  \taxonTooltip{\taxPhylum{Bacteroidetes}}{Bacteroidetes}{\taxLineBacteroidetes}\xspace}
+
+\DeclareRobustCommand{\taxActinobacteria}{%
+  \taxonTooltip{\taxPhylum{Actinobacteria}}{Actinobacteria}{\taxLineActinobacteria}\xspace}
+
+% Family
+\DeclareRobustCommand{\taxNeisseriaceae}{%
+  \taxonTooltip{\taxFamily{Neisseriaceae}}{Neisseriaceae}{\taxLineNeisseriaceae}\xspace}
+
+% Genus-level
+\DeclareRobustCommand{\taxBifidobacteriumSpp}{%
+  \taxonTooltip{\taxSpecies{\textit{Bifidobacterium} spp.}}{Bifidobacterium spp.}{\taxLineBifidobacterium}\xspace}
+
+% Species-level
+\DeclareRobustCommand{\taxRuminococcusGnavus}{%
+  \taxonTooltip{\taxSpecies{\textit{Ruminococcus gnavus}}}{Ruminococcus gnavus}{\taxLineRuminococcusGnavus}\xspace}
+
+\DeclareRobustCommand{\taxRgnavus}{%
+  \taxonTooltip{\taxSpecies{\textit{R. gnavus}}}{R. gnavus}{\taxLineRuminococcusGnavus}\xspace}
+
+\DeclareRobustCommand{\taxRuminococcusTorques}{%
+  \taxonTooltip{\taxSpecies{\textit{Ruminococcus torques}}}{Ruminococcus torques}{\taxLineRuminococcusTorques}\xspace}
+
+\DeclareRobustCommand{\taxRtorques}{%
+  \taxonTooltip{\taxSpecies{\textit{R. torques}}}{R. torques}{\taxLineRuminococcusTorques}\xspace}
+
+\DeclareRobustCommand{\taxBlautiaUnclassified}{%
+  \taxonTooltip{\taxSpecies{\textit{Blautia} unclassified}}{Blautia unclassified}{\taxLineBlautiaUnclassified}\xspace}
+
+\DeclareRobustCommand{\taxClostridiumBolteae}{%
+  \taxonTooltip{\taxSpecies{\textit{Clostridium bolteae}}}{Clostridium bolteae}{\taxLineClostridiumBolteae}\xspace}
+
+\DeclareRobustCommand{\taxCbolteae}{%
+  \taxonTooltip{\taxSpecies{\textit{C. bolteae}}}{C. bolteae}{\taxLineClostridiumBolteae}\xspace}
+
+\DeclareRobustCommand{\taxLactobacillusRhamnosus}{%
+  \taxonTooltip{\taxSpecies{\textit{Lactobacillus rhamnosus}}}{Lactobacillus rhamnosus}{\taxLineLactobacillusRhamnosus}\xspace}
+
+\DeclareRobustCommand{\taxLrhamnosus}{%
+  \taxonTooltip{\taxSpecies{\textit{L. rhamnosus}}}{L. rhamnosus}{\taxLineLactobacillusRhamnosus}\xspace}

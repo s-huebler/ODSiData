@@ -14,6 +14,7 @@
 \usepackage{xcolor}
 \usepackage{tabularray}
 \usepackage{longtable}
+\usepackage{pdflscape}   % landscape pages (rotated Table 1)
 \usepackage{xspace} % Correct spacing after named taxon commands
 
 \graphicspath{{Bilder/}}
@@ -139,7 +140,9 @@
 %
 \section{Studies}
 
+\begin{landscape}
 \input{tables/Tab_StudySummary}
+\end{landscape}
 
 
 \input{tables/Tab_SequencingCharacteristics}
@@ -332,25 +335,16 @@ The manuscript reported 58 species-level differences between recipients and dono
 \input{supplement/processing/Proc_Liu2017}
 
 
-\section{Simms-Waldrip2017}
+\section{Orberg2024}
 \subsection{Summary}
-is two-cohort prospective pilot study used three complementary assays to characterize gut microbiome changes after allo-SCT in pediatric patients who did and did not develop GVHD. The combined cohort comprised 8 children from Children's Medical Center Dallas and 7 children from Cincinnati Children's Hospital, after recipients older than 18 years were excluded at both sites. Bacterial group quantitative PCR (qPCR) was performed in both cohorts to track absolute bacterial abundance over time. 16S rRNA gene sequencing was performed on the Dallas samples only, to allow comparison with prior adult studies that reported relative abundance. Metagenomic shotgun sequencing (MSS) was performed on a single sample per patient (8 Dallas and 5 Cincinnati patients) to resolve taxa at the species level and to characterize functional pathways and antibiotic resistance genes. Bacterial group qPCR uses primers targeting 16S rRNA gene sequences shared by a defined phylogenetic group, so each assay returns gene copies per gram of feces for the group as a whole rather than for an individual taxon. Three groups were quantified. CLEPT (Clostridium leptum group, clostridial cluster IV, approximating Ruminococcaceae) and EREC (Eubacterium rectale and Clostridium coccoides group, clostridial cluster XIVa, approximating Lachnospiraceae) served as markers of anti-inflammatory Clostridia (AIC), and ENTERO (Enterobacteriaceae) served as a marker of proinflammatory bacteria. The temporal slope of each group was compared between GVHD and non-GVHD patients using linear mixed-effect models. In the combined cohort, declines in CLEPT and EREC, of up to 10 log-fold before diagnosis, were significantly associated with GVHD, whereas changes in ENTERO were not. 16S sequencing showed a consistent, though descriptive, decrease in the relative abundance of Clostridiales in GVHD patients, and MSS identified specific AIC species that were depleted in GVHD patients. Cumulative total and anti-anaerobic antibiotic exposure were also significantly associated with the development of GVHD. Follow-up analyses were conducted in murine models.
+\tbd
+\par
 
-The 16S subcohort comprised 24 samples from 8 Dallas patients, 3 of whom developed GVHD. Samples from 7 patients were sequenced on the Roche 454 Titanium platform, and samples from 1 patient were sequenced on an Illumina HiSeq 2000. Fecal samples were collected at admission for SCT and roughly every 7 days thereafter until engraftment or, in patients who developed GVHD, until its resolution. Engraftment was defined as an absolute neutrophil count of at least 500 per mm$^3$ on 3 consecutive days. GVHD was defined as biopsy-confirmed intestinal GVHD or high-stage (stage 2 to 4) skin or liver GVHD, staged according to the Glucksberg criteria. Non-GVHD patients were required to have no GVHD in any organ through day +100 and to survive to at least day +100. All 3 Dallas GVHD patients had biopsy-confirmed lower gastrointestinal GVHD of gut stage 1, one with concurrent stage 3 skin involvement.
 \subsection{Identified microbial taxa}
-\begin{itemize}
-  \item CLEPT (\taxClostridiumLeptumGroup): Depleted in GVHD patients over time (qPCR) in the Dallas, Cincinnati, and combined cohorts.
-  \item EREC (\taxEubacteriumRectaleGroup): Depleted in GVHD patients over time (qPCR) in the Cincinnati and combined cohorts, and non-significantly depleted in the Dallas cohort alone.
-  \item ENTERO (\taxEnterobacteriaceae): Not significantly associated with GVHD (qPCR), with opposite non-significant trends in the two cohorts. Enriched in GVHD (MSS).
-  \item \taxClostridiales: Depleted in GVHD (16S), reported descriptively without a formal test.
-  \item \taxEnterococcusSpp and \taxNeisseriaceae: Enriched in GVHD (MSS).
-  \item \taxBacteroidetes and \taxActinobacteria (\taxBifidobacteriumSpp): Depleted in GVHD (MSS).
-  \item \taxRuminococcusGnavus, \taxRtorques, and \taxBlautiaUnclassified: Depleted in GVHD (MSS).
-  \item \taxClostridiumBolteae: Depleted in GVHD in the Dallas-only subanalysis (MSS).
-  \item \taxLactobacillusSpp, including \taxLactobacillusRhamnosus: Depleted in GVHD in the Cincinnati-only subanalysis (MSS).
-\end{itemize}
+\tbd
+
 \subsection{Processing}
-\input{supplement/processing/Proc_SimmsWaldrip2017}
+\input{supplement/processing/Proc_Orberg2024}
 
 
 \section{Spindelboeck2021}
