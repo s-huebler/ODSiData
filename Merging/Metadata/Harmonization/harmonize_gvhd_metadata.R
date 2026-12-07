@@ -66,9 +66,10 @@ target_cols <- c(
   "agvhd",
   "agvhd_grade",
   "agvhd_day_rel_transplant",
-  # Organ-specific acute GVHD. The _stage columns hold an organ stage where the
-  # source reports one, and the overall aGVHD grade where it does not; see
-  # gvhd_stage_note in the decision log.
+  # Organ-specific acute GVHD. The _stage columns hold an organ stage for the
+  # grade-per-organ studies (Artacho, DAmico, Fujimoto); Liu is the only study
+  # that still contributes an overall grade through _stage for lack of an
+  # organ-level column. See gvhd_stage_note in the decision log.
   "gut_gvhd",
   "gut_gvhd_stage",
   "gut_gvhd_day_rel_transplant",
@@ -245,13 +246,19 @@ timepoint_levels <- c(
 #
 # Studies split into two families:
 #
-#   * grade-per-organ (Artacho, DAmico) supply a separate 0-4 stage for gut,
-#     skin and liver. Organ involvement is stage > 0 and the stage column is a
-#     true organ stage.
-#   * organ-list (Fujimoto, Liu) supply one overall aGVHD grade plus a list of
-#     involved organs, e.g. "Gut_Skin" or "skin, upper gut". Involvement is
-#     membership in that list, and the overall grade and overall onset day are
-#     applied to every organ named in the list.
+#   * grade-per-organ (Artacho, DAmico, Fujimoto) supply a separate 0-4 stage
+#     for gut, skin and liver. Organ involvement is stage > 0 and the stage
+#     column is a true organ stage. Fujimoto's stages are MAXIMUM stages over
+#     the aGVHD course (Supplementary Table 2), parsed in
+#     Fujimoto2024/Metadata/Parsing_metadata.qmd as `AGVHD_<Organ>_MaxStage`;
+#     the organ onset day stays the overall onset day (an earliest-possible
+#     day for each organ), and patient 045 is max grade II with gut stage 3
+#     in the source (authors' inconsistency, kept as published).
+#   * organ-list (Liu) supplies one overall aGVHD grade plus a list of involved
+#     organs, e.g. "skin, upper gut". Involvement is membership in that list,
+#     and the overall grade and overall onset day are applied to every organ
+#     named in the list. Liu is the only remaining member of this family after
+#     the 2026-12-03 Fujimoto correction moved it to the grade-per-organ family.
 #
 # Studies with neither (Ingham, Vallet) leave all organ columns NA and populate
 # only the overall agvhd triple.
@@ -941,16 +948,34 @@ harmonize_fujimoto <- function(df, person_crosswalk) {
   # AGVHD_Treatment (mPSL, ATG, MSC) is rescue therapy given after aGVHD
   # was diagnosed — it is NOT prophylaxis. Both columns stay NA via to_schema().
 
-  # Organ-list study. AGVHD is the overall event, AGVHD_Severity the overall
-  # Glucksberg grade at diagnosis, AGVHD_TTE the overall onset day, and
-  # AGVHD_Organ the list of organs involved at diagnosis ("Gut", "Skin",
-  # "Gut_Skin", "Gut_Liver_Skin"). The overall grade and onset day are applied
-  # to every organ named in the list, so a Gut_Skin patient carries the same
-  # stage and day on both gut and skin. Chronic GVHD is not recorded.
+  # Grade-per-organ study (moved from organ-list to grade-per-organ by the
+  # 2026-12-03 paper audit). AGVHD is the overall event; AGVHD_Severity the
+  # overall max grade; AGVHD_TTE the overall onset day; and
+  # AGVHD_<Skin|Liver|Gut>_MaxStage the maximum stage per organ over the
+  # aGVHD course, parsed from Supplementary Table 2 in
+  # Fujimoto2024/Metadata/Parsing_metadata.qmd. 0 for AGVHD = 0 patients is
+  # a documented negative, not NA; NA otherwise. Organ onset days stay the
+  # overall onset day (an earliest-possible day for each organ). Note that
+  # patient 045 is overall grade II with gut stage 3 (authors'
+  # inconsistency, kept as published), and patients 011a (first transplant,
+  # 8 samples) and 011b (second transplant, 7 samples; renamed in
+  # Parsing_metadata.qmd) are the same person -- two `person` IDs are
+  # emitted here; Sophie will decide downstream whether to exclude one.
+  # Chronic GVHD is not recorded.
   agvhd_event <- as_num(df[["AGVHD"]]) == 1
   organ <- clean_chr(df[["AGVHD_Organ"]])
   overall_grade <- as_num(df[["AGVHD_Severity"]])
   overall_day <- as_num(df[["AGVHD_TTE"]])
+  # MaxStage columns are blank for AGVHD = 0 patients; the CLAUDE.md bullet
+  # is explicit that those are documented negatives, so coerce NA -> 0 under
+  # AGVHD == 0 and leave genuine NAs elsewhere.
+  gut_stage <- as_num(df[["AGVHD_Gut_MaxStage"]])
+  skin_stage <- as_num(df[["AGVHD_Skin_MaxStage"]])
+  liver_stage <- as_num(df[["AGVHD_Liver_MaxStage"]])
+  not_agvhd <- !is.na(agvhd_event) & !agvhd_event
+  gut_stage[not_agvhd & is.na(gut_stage)]     <- 0
+  skin_stage[not_agvhd & is.na(skin_stage)]   <- 0
+  liver_stage[not_agvhd & is.na(liver_stage)] <- 0
 
   gut_event <- organ_involved(agvhd_event, organ, organ_patterns[["gut"]])
   skin_event <- organ_involved(agvhd_event, organ, organ_patterns[["skin"]])
@@ -990,13 +1015,13 @@ harmonize_fujimoto <- function(df, person_crosswalk) {
       agvhd_grade = overall_grade,
       agvhd_day_rel_transplant = overall_day,
       gut_gvhd = harmonize_binary(gut_event),
-      gut_gvhd_stage = if_else(gut_event, overall_grade, NA_real_),
+      gut_gvhd_stage = gut_stage,
       gut_gvhd_day_rel_transplant = if_else(gut_event, overall_day, NA_real_),
       skin_gvhd = harmonize_binary(skin_event),
-      skin_gvhd_stage = if_else(skin_event, overall_grade, NA_real_),
+      skin_gvhd_stage = skin_stage,
       skin_gvhd_day_rel_transplant = if_else(skin_event, overall_day, NA_real_),
       liver_gvhd = harmonize_binary(liver_event),
-      liver_gvhd_stage = if_else(liver_event, overall_grade, NA_real_),
+      liver_gvhd_stage = liver_stage,
       liver_gvhd_day_rel_transplant = if_else(liver_event, overall_day, NA_real_)
     ) %>%
     to_schema()
@@ -1022,9 +1047,11 @@ harmonize_ingham <- function(df, person_crosswalk) {
   # Overall-only study: aGVHD is recorded as an event, a Glucksberg grade and a
   # calendar onset date, with no organ breakdown anywhere in the source, so all
   # gut/skin/liver columns stay NA. agvhd_date is converted to a day relative to
-  # transplant. cgvhd is present but constant 0 in this cohort, giving a genuine
-  # all-negative chronic GVHD column with no stage or onset day.
-  # Secondary outcomes (myelosuppression, mucositis, bloodstream_infection,
+  # transplant. The source cgvhd column is NOT used: Table S1 reports cGVHD in
+  # 5 of the 30 subcohort patients and Fig. 6 says P24 developed cGVHD on day
+  # +187 (coded 0 in the source), so the flag is unreliable. The whole cGVHD
+  # triple stays NA for every Ingham patient (decided 2026-12-03 with Sophie).
+  # Secondary outcomes (mucositis, bloodstream_infection,
   # bronchiolitis_obliterans): none recorded in this study → all NA via to_schema().
   #
   # NOTE ON NAMING: these locals are suffixed because transmute() resolves bare
@@ -1034,7 +1061,6 @@ harmonize_ingham <- function(df, person_crosswalk) {
   transplant_date_parsed <- parse_date_flexible(df[["transplant_date"]])
   agvhd_event <- as_num(df[["agvhd"]]) == 1
   agvhd_date_parsed <- parse_date_flexible(df[["agvhd_date"]])
-  cgvhd_event <- as_num(df[["cgvhd"]]) == 1
   # Suffixed: Ingham has a raw column named censor; the bare name inside
   # transmute() would resolve to the unparsed source column.
   censor_day_num <- as_num(df[["censor"]])
@@ -1079,12 +1105,15 @@ harmonize_ingham <- function(df, person_crosswalk) {
     TRUE                                             ~ NA_integer_
   )
 
-  # Serotherapy: ATG (X197ATGmm) or antibody-based agent (X10Ab).
-  # The blank control row (ERR2666947) has both NA → serotherapy NA.
+  # Serotherapy: X197ATGmm only (decided 2026-12-03 with Sophie). 23 patients,
+  # matching Table S1 "Anti-thymocyte globulin treatment" (23 of 30 in the
+  # subcohort). X10Ab is unidentified in the paper and the authors' docx;
+  # dropping it moves P17 and P22 (6 samples) from 1 to 0. The blank control
+  # row (ERR2666947) has X197ATGmm = NA -> serotherapy NA.
   sero_ingham <- case_when(
-    is.na(df[["X197ATGmm"]]) & is.na(df[["X10Ab"]]) ~ NA,
-    df[["X197ATGmm"]] == 1 | df[["X10Ab"]] == 1     ~ TRUE,
-    TRUE                                             ~ FALSE
+    is.na(df[["X197ATGmm"]])     ~ NA,
+    df[["X197ATGmm"]] == 1       ~ TRUE,
+    TRUE                          ~ FALSE
   )
 
   # GVHD prophylaxis. Source column gvhd_prophylaxis has three string levels,
@@ -1145,15 +1174,27 @@ harmonize_ingham <- function(df, person_crosswalk) {
         as.numeric(agvhd_date_parsed - transplant_date_parsed),
         NA_real_
       ),
-      cgvhd = harmonize_binary(cgvhd_event),
+      # cGVHD triple is NA for every Ingham patient (source flag unreliable;
+      # see block comment above). cgvhd_stage and cgvhd_day_rel_transplant
+      # stay NA via to_schema().
+      cgvhd = NA_character_,
       anc_engraftment = harmonize_binary(engraftment_num == 1),
       death = harmonize_binary(death_event == 1),
-      # No calendar death date is supplied. tte_death is masked by the event so
-      # censoring times are never mistaken for death times.
-      cause_of_death = if_else(
-        death_event == 1 & !is.na(death_code),
-        paste0("EBMT_code_", death_code),
-        NA_character_
+      # Decoded from the Explanation_of_data.docx legend (decided 2026-12-03
+      # with Sophie; the legend fits the paper): 10 -> graft rejection or
+      # failure (P24, Fig. 6 died of graft rejection after re-transplantation);
+      # 22 -> fungal infection (P02, the only NRM); 70 -> relapse (P09, P10,
+      # P30, all relapse == 1; P30 Fig. 6 "died ... after relapse on day +77");
+      # 900 -> other. 60 = chronic GvHD exists in the legend but not in the
+      # data. 6 deaths / 19 sample rows across patients P02, P09, P10, P24,
+      # P26, P30.
+      cause_of_death = case_when(
+        death_event != 1 | is.na(death_code) ~ NA_character_,
+        death_code == "10"  ~ "graft rejection or failure",
+        death_code == "22"  ~ "fungal infection",
+        death_code == "70"  ~ "relapse",
+        death_code == "900" ~ "other",
+        TRUE                 ~ NA_character_
       ),
       death_day_rel_transplant = if_else(
         death_event == 1,
@@ -1188,14 +1229,25 @@ harmonize_ingham <- function(df, person_crosswalk) {
   out
 }
 
-# Liu BSI classification lookup maps.
-# Each distinct source string that appears in the real data is listed here with
-# its manual classification (1 = bloodstream infection, 0 = not a BSI).
-# The classification was read from the raw free text and confirmed by the
-# analyst before being hard-coded. See the decision log for reasoning on each
-# uncertain call. NA source values map to "0" in the derivation code below.
-# A QA table (liu_bsi_crosswalk) and a test (liu_bsi_unrecognized is empty)
-# enforce that every future distinct value is present in one of these maps.
+# Liu BSI classification lookup map.
+# Only `infection_duringafter_transplant` is used (decided 2026-12-03 with
+# Sophie). `infection_details` describes infections in the 30 days BEFORE the
+# baseline sample (filled for exactly the 29 recipients with
+# infection_prior_to_transplant = yes; strings match Table S2 "Microbial
+# Infection 30 Days Before Baseline"), so it is pre-transplant history and
+# does not feed the post-transplant BSI outcome. Dropping it moves 5
+# recipients (8582NVSS, 9D0DVCHL, BINEWAGB, FPEBR7P4, TNSJJS0H) from 1 to 0:
+# 9 of 57 recipients instead of 14.
+#
+# Each distinct source string is listed below with its manual classification
+# (1 = bloodstream infection, 0 = not a BSI). "CNS" in the free text
+# ("CMV, CNS, rhinovirus"; "pneumonia, oral candida, CNS, rhinovirus") is
+# coagulase-negative staphylococci, not central nervous system (the same
+# column also writes "CNS bacteremia" elsewhere); both strings still stay
+# BSI = 0 because no bloodstream site is named. NA source values map to "0"
+# in the derivation code below. A QA table (liu_bsi_crosswalk) and a test
+# (liu_bsi_unrecognized is empty) enforce that every future distinct value
+# is present in the map.
 liu_bsi_col1_map <- c(
   # infection_duringafter_transplant
   "adenovirus in urine; VZV/shingles"                                              = "0",
@@ -1217,7 +1269,7 @@ liu_bsi_col1_map <- c(
   "CMV viremia"                                                                      = "0",
   "CMV viremia, peritonitis, septic shock"                                           = "1",  # "septic shock" → BSI
   "CMV viremia, rhinovirus, influenza, candida glabrata"                             = "0",  # Candida without bloodstream site
-  "CMV, CNS, rhinovirus"                                                             = "0",  # CNS = CNS infection, not CoNS bacteremia
+  "CMV, CNS, rhinovirus"                                                             = "0",  # CNS = CoNS; no bloodstream site named
   "diverticulitis, neutropenic fever, oral candida"                                  = "0",
   "Enterococcus UTI"                                                                 = "0",
   "facial cellulitis"                                                                = "0",
@@ -1232,7 +1284,7 @@ liu_bsi_col1_map <- c(
   "oral candida, rhinovirus"                                                         = "0",
   "oral candida, VRE"                                                                = "0",  # VRE without bloodstream site
   "Pneumonia, infected wound, CMV viremia, human metapneumovirus, C difficile"      = "0",
-  "pneumonia, oral candida, CNS, rhinovirus"                                         = "0",
+  "pneumonia, oral candida, CNS, rhinovirus"                                         = "0",  # CNS = CoNS; no bloodstream site named
   "pneumonia, strep viridans bacteremia"                                             = "1",
   "Rhinovirus"                                                                       = "0",
   "RSV, folliculitis"                                                                = "0",
@@ -1243,37 +1295,6 @@ liu_bsi_col1_map <- c(
   "VRE, C difficile, CMV viremia, BK virus, adenovirus"                             = "0",  # VRE without bloodstream site
   "VRE, fungal pneumonia, C difficile, bowel pneumatosis, CMV viremia"              = "0",
   "pneumonia"                                                                        = "0"
-)
-
-liu_bsi_col2_map <- c(
-  # infection_details
-  "appendicitis"                                  = "0",
-  "aspergillus pneumonia/sinusitis"               = "0",
-  "bacteremia"                                    = "1",
-  "C difficile"                                   = "0",
-  "C difficile, recurrence"                       = "0",
-  "cellulitis, bacteremia"                        = "1",
-  "colitis, bacteremia"                           = "1",
-  "diarrhea, fever"                               = "0",
-  "ear abscesses"                                 = "0",
-  "EBV"                                           = "0",
-  "Fungal pneumonia, parainfluenza virus"         = "0",
-  "hepatosplenic candidiasis"                     = "1",  # disseminated Candida; invasive fungal equivalent
-  "hepatitis C"                                   = "0",
-  "herpes"                                        = "0",
-  "HSV"                                           = "0",
-  "HSV oral, tinea cruris"                        = "0",
-  "Leuconostoc bacteremia, sinusitis"             = "1",
-  "neutropenic fever"                             = "0",
-  "neutropenic fever, Abiotopia/strep viridans"   = "0",  # no explicit bloodstream site
-  "oral hsv; hepatitis B"                         = "0",
-  "perifacial abscess"                            = "0",
-  "pneumonia"                                     = "0",
-  "port infection"                                = "0",  # local vs CLABSI ambiguous; classified non-BSI
-  "propionibacterium acnes"                       = "0",  # no bloodstream context
-  "unclear"                                       = "0",
-  "UTI"                                           = "0",
-  "VRE bacteremia; cellulitis; Klebsiella UTI"    = "1"
 )
 
 harmonize_liu <- function(df, person_crosswalk) {
@@ -1361,9 +1382,14 @@ harmonize_liu <- function(df, person_crosswalk) {
 
   # End of observation. right_censor_time is the last observed day for all
   # subjects; for deceased recipients it equals time_to_death in 16/18 cases.
-  # The two exceptions: NYYC95BI has right_censor_time=365 > time_to_death=345
-  # (apparent recording error — death day used); CCHWVERY has deceased=1 but
-  # time_to_death=NA (right_censor_time=100 used, reason still death).
+  # The two exceptions:
+  # - NYYC95BI has right_censor_time=365 > time_to_death=345 (apparent
+  #   recording error — death day used).
+  # - CCHWVERY has deceased=1 with time_to_death=NA and right_censor_time=100
+  #   (the study landmark). Decided 2026-12-03 with Sophie, same rule as
+  #   DAmico P6: assume the death occurred by day 100 and set
+  #   death_day_rel_transplant = 100 (an upper bound). end of observation
+  #   stays day 100, reason "death".
   rct_num <- as_num(df[["right_censor_time"]])
   ttd_num <- as_num(df[["time_to_death"]])
   end_obs_day_liu <- case_when(
@@ -1377,22 +1403,27 @@ harmonize_liu <- function(df, person_crosswalk) {
     deceased == 1 ~ "death",
     TRUE ~ "EOS"
   )
-
-  # BSI derivation. Two free-text columns are looked up against literal crosswalk
-  # maps defined at module level (liu_bsi_col1_map / liu_bsi_col2_map). NA source
-  # → "0" (6 recipients with both fields empty are treated as no documented BSI;
-  # "not documented" and "not assessed" are indistinguishable in this source).
-  # Donor rows → NA. A recipient is BSI=1 if EITHER column maps to 1.
-  col1_val <- liu_bsi_col1_map[clean_chr(df[["infection_duringafter_transplant"]])]
-  col2_val <- liu_bsi_col2_map[clean_chr(df[["infection_details"]])]
-  col1_bsi <- if_else(is.na(df[["infection_duringafter_transplant"]]), "0", unname(col1_val))
-  col2_bsi <- if_else(is.na(df[["infection_details"]]),                "0", unname(col2_val))
-  liu_bsi <- case_when(
-    donor                           ~ NA_character_,
-    col1_bsi == "1" | col2_bsi == "1" ~ "1",
-    TRUE                            ~ "0"
+  # CCHWVERY: deceased with no time_to_death. 100 is an upper bound; see the
+  # comment above.
+  liu_death_day <- case_when(
+    donor                              ~ NA_real_,
+    deceased == 1 & !is.na(ttd_num)    ~ ttd_num,
+    deceased == 1                       ~ 100,
+    TRUE                                ~ NA_real_
   )
-  # myelosuppression, mucositis, bronchiolitis_obliterans not recorded → NA.
+
+  # BSI derivation. Only `infection_duringafter_transplant` is used; see the
+  # liu_bsi_col1_map block comment for the rationale and the 5 recipients
+  # that flip to 0. NA source -> "0" (recipients with the field empty are
+  # treated as no documented BSI). Donor rows -> NA.
+  col1_val <- liu_bsi_col1_map[clean_chr(df[["infection_duringafter_transplant"]])]
+  col1_bsi <- if_else(is.na(df[["infection_duringafter_transplant"]]), "0", unname(col1_val))
+  liu_bsi <- case_when(
+    donor               ~ NA_character_,
+    col1_bsi == "1"     ~ "1",
+    TRUE                ~ "0"
+  )
+  # mucositis, bronchiolitis_obliterans not recorded → NA.
 
   # Conditioning. GOTCHA: `conditioning_intensity` and `chemotherapy_regimen`
   # are source column names — locals use suffixed names to avoid transmute()
@@ -1481,11 +1512,7 @@ harmonize_liu <- function(df, person_crosswalk) {
         harmonize_liu_cause_of_death(.data[["etiology_of_death"]]),
         NA_character_
       ),
-      death_day_rel_transplant = if_else(
-        !donor & deceased == 1,
-        as_num(.data[["time_to_death"]]),
-        NA_real_
-      ),
+      death_day_rel_transplant = liu_death_day,
       relapse = harmonize_binary(case_when(
         donor ~ NA,
         relapsed == "yes" ~ TRUE,
@@ -2017,37 +2044,26 @@ build_qa <- function(metadata, raw = list()) {
   liu_bsi_crosswalk <- if (!is.null(raw[["liu"]])) {
     src <- raw[["liu"]]
     rec <- src[str_to_lower(clean_chr(src[["donor_or_patient"]])) == "patient", ]
-    bind_rows(
-      make_bsi_cw(clean_chr(rec[["infection_duringafter_transplant"]]),
-                  liu_bsi_col1_map, "infection_duringafter_transplant"),
-      make_bsi_cw(clean_chr(rec[["infection_details"]]),
-                  liu_bsi_col2_map, "infection_details")
-    )
+    make_bsi_cw(clean_chr(rec[["infection_duringafter_transplant"]]),
+                liu_bsi_col1_map, "infection_duringafter_transplant")
   } else {
     tibble(column = character(), source_value = character(),
            bsi = character(), n_recipients = integer())
   }
 
-  # Liu BSI unrecognized: any distinct source value not present in the lookup.
-  # Must be empty; a non-zero row count means the source file has new values
-  # that have not been manually classified.
+  # Liu BSI unrecognized: any distinct source value in
+  # infection_duringafter_transplant not present in liu_bsi_col1_map. Must be
+  # empty; a non-zero row count means the source file has new values that
+  # have not been manually classified. infection_details is NOT a BSI source
+  # (see the liu_bsi_col1_map block comment), so it is not checked here.
   liu_bsi_unrecognized <- if (!is.null(raw[["liu"]])) {
     src <- raw[["liu"]]
     rec <- src[str_to_lower(clean_chr(src[["donor_or_patient"]])) == "patient", ]
-    bind_rows(
-      tibble(
-        column = "infection_duringafter_transplant",
-        source_value = setdiff(
-          unique(na.omit(clean_chr(rec[["infection_duringafter_transplant"]]))),
-          names(liu_bsi_col1_map)
-        )
-      ),
-      tibble(
-        column = "infection_details",
-        source_value = setdiff(
-          unique(na.omit(clean_chr(rec[["infection_details"]]))),
-          names(liu_bsi_col2_map)
-        )
+    tibble(
+      column = "infection_duringafter_transplant",
+      source_value = setdiff(
+        unique(na.omit(clean_chr(rec[["infection_duringafter_transplant"]]))),
+        names(liu_bsi_col1_map)
       )
     )
   } else {

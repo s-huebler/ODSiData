@@ -419,7 +419,8 @@ and log each one in the decision log.
   reads as day 0. Vallet: 19 samples with `j.hsct` < 0 become NA.
   State the definition in the `nutrition` block comment and in
   Canonical_Schema at C5.
-- **Fujimoto organ stages come from Supplementary Table 2.** The paper gives
+- **Fujimoto organ stages come from Supplementary Table 2 (DONE 2026-12-07
+  in the harmonizer).** The paper gives
   the maximum skin, liver and gut stage (0-4) for each of the 21 aGVHD
   patients; the harmonizer copied the overall grade instead (wrong for 11/14
   gut and 11/14 skin patients). `Fujimoto2024/Metadata/Parsing_metadata.qmd`
@@ -434,7 +435,8 @@ and log each one in the decision log.
   stages over the aGVHD course; organ onset days stay the overall onset day
   (earliest possible day for each organ); patient 045 is max grade II with
   gut stage 3 in the source (authors' inconsistency, kept as published).
-- **Fujimoto patients 011 and 032 are one person, two transplants.**
+- **Fujimoto patients 011 and 032 are one person, two transplants (DONE
+  2026-12-07 in the harmonizer; TSV rename already in place).**
   Supplementary Table 2 footnote: "Patient #32 was the same patient as #11,
   who was re-transplanted after underlying disease relapsed"; the Results say
   one patient was enrolled twice. Decided with Sophie: keep two patient IDs,
@@ -444,7 +446,8 @@ and log each one in the decision log.
   (probably exclude one). Log it in the decision log and the per-study
   comment. Note: the natural-sort crosswalk now places 011a/011b where 011
   was, so the numeric `Fujimoto_NN` IDs of patients 012-031 shift by one.
-- **Liu `bloodstream_infection` from `infection_duringafter_transplant` only.**
+- **Liu `bloodstream_infection` from `infection_duringafter_transplant` only
+  (DONE 2026-12-07 in the harmonizer).**
   `infection_details` describes the infections in the 30 days before the
   baseline stool sample: it is filled for exactly the 29 recipients with
   `infection_prior_to_transplant` = yes, and Table S2 ("Microbial Infection 30
@@ -456,7 +459,7 @@ and log each one in the decision log.
   "CNS bacteremia"); both stay BSI 0 because no bloodstream site is named
   (decided with Sophie). Fix the log's old rationale ("central nervous
   system").
-- **Liu CCHWVERY death day = 100 (assumption).** `deceased` = 1 with no
+- **Liu CCHWVERY death day = 100 (assumption; DONE 2026-12-07 in the harmonizer).** `deceased` = 1 with no
   `time_to_death` or cause; `right_censor_time` = 100. For the other deaths
   `right_censor_time` equals the death day (16 of 17), while 17 survivors are
   also censored at exactly day 100 (the study landmark), so the source is
@@ -464,10 +467,12 @@ and log each one in the decision log.
   `death_day_rel_transplant` = 100 (an upper bound); end of observation stays
   day 100, reason `"death"`. Log it as an assumption.
 - **Liu blank `cgvhd_severity` stays 0 for every recipient** (reviewed
-  2026-12-03), including the three who died before day 100 (follow-up 61, 69,
+  2026-12-03; DONE 2026-12-07 in the harmonizer — values unchanged, log
+  framing softened), including the three who died before day 100 (follow-up 61, 69,
   87 days). Log that the paper never describes cGVHD, so these negatives are
   unverified and follow-up is short.
-- **Ingham `cgvhd` triple = NA for every patient (decided with Sophie).** The
+- **Ingham `cgvhd` triple = NA for every patient (decided with Sophie;
+  DONE 2026-12-07 in the harmonizer).** The
   source `cgvhd` is 0 for all 30 patients, but Table S1 reports "Chronic GvHD
   within 24 months" in 5 of the 30 subcohort patients and the Fig. 6 legend
   says P24 developed chronic GvHD on day +187 (P24 is 0 in the source). The
@@ -482,7 +487,8 @@ and log each one in the decision log.
   clinical columns NA; `person` NA. Add a test that it is the only
   `control` row. Correct the "metadata-less row" wording in the code
   comments, log and workbook.
-- **Ingham `cause_of_death` decoded (decided with Sophie).** The legend is in
+- **Ingham `cause_of_death` decoded (decided with Sophie; DONE 2026-12-07
+  in the harmonizer).** The legend is in
   the dictionary row (from the authors' Explanation_of_data.docx) and fits
   the paper: 10 -> "graft rejection or failure" (P24; Fig. 6 "died ... due to
   graft rejection after re-transplantation"), 22 -> "fungal infection" (P02,
@@ -492,12 +498,13 @@ and log each one in the decision log.
   "legend is absent" text; delete the workbook note that guessed 70 = GVHD,
   10 = relapse.
 - **Ingham `conditioning_serotherapy` from `X197ATGmm` only (decided with
-  Sophie).** 23 patients, matching Table S1 "Anti-thymocyte globulin
+  Sophie; DONE 2026-12-07 in the harmonizer).** 23 patients, matching Table S1 "Anti-thymocyte globulin
   treatment" (23 of 30). `X10Ab` is unidentified in the paper and the authors'
   docx; dropping it moves P17 and P22 (6 samples) from 1 to 0. Remove
   "anti-CD10" from the log.
 - **Ingham P29 transplant date corrected to 20-03-2012 (assumption,
-  decided with Sophie 2026-12-04).** `timepoint` is 14 days larger than
+  decided with Sophie 2026-12-04; DONE 2026-12-07 — TSV correction in
+  place, harmonizer picks up onset = 34 directly).** `timepoint` is 14 days larger than
   `sampling_date` - `transplant_date` on all three P29 samples; 28 of 30
   patients agree exactly (P24 off by 1 day, left alone). Assumed: the
   registry transplant date (03-04-2012) is wrong and `timepoint` is right,

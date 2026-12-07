@@ -182,14 +182,17 @@ Shared helpers: `organ_involved()`, `organ_patterns`, `parse_liu_agvhd_grade()`,
 ### Decisions taken along the way
 
 - <a name="gvhd-stage-note"></a>**`_stage` mixes two scales (gvhd_stage_note).**
-  Artacho and DAmico put a genuine per-organ Glucksberg stage in the `_stage`
-  columns. Fujimoto and Liu have no organ stage, only an overall composite
-  grade, and per the decision on 2026-08-17 that overall grade is copied into
-  each involved organ's `_stage`. So `gut_gvhd_stage` contains organ stages for
-  Artacho/DAmico and overall grades for Fujimoto/Liu. **These are not the same
-  quantity and should not be pooled without a study-level covariate.** The
-  binary `gut_gvhd` column is unaffected and is safe to pool. See open
-  questions — a `gvhd_stage_source` flag would make this filterable.
+  Artacho, DAmico and Fujimoto put a genuine per-organ stage in the
+  `_stage` columns (Fujimoto added 2026-12-07 from Supplementary Table 2
+  max stages; AGVHD = 0 patients coded 0 as a documented negative). Liu
+  has no organ stage, only an overall composite grade, so the Liu
+  overall grade is copied into each involved organ's `_stage`.
+  `gut_gvhd_stage` therefore contains organ stages for
+  Artacho / DAmico / Fujimoto and overall grades for Liu only. **These
+  are not the same quantity and should not be pooled without a
+  study-level covariate.** The binary `gut_gvhd` column is unaffected
+  and is safe to pool. See open questions — a `gvhd_stage_source` flag
+  would make this filterable.
 - **DAmico onset day is shared across organs.** `gvhd_day` is the day of first
   clinical aGVHD diagnosis in any organ. A patient with both gut and skin
   involvement therefore carries the same onset day on both. That is the
@@ -209,7 +212,10 @@ Shared helpers: `organ_involved()`, `organ_patterns`, `parse_liu_agvhd_grade()`,
   `cgvhd` and `cgvhd_stage` but `cgvhd_day_rel_transplant` is NA.
 - **Liu blank `cgvhd_severity` is a confirmed negative.** All 57 recipients have
   either a stage (19) or a blank (38), so blank means no chronic GVHD rather
-  than not recorded. Donors stay NA.
+  than not recorded. Donors stay NA. SUPERSEDED 2026-12-07 — reframed as
+  an *unverified* negative: the paper never describes cGVHD, and 3 blank
+  recipients died before day 100 (follow-up 61 / 69 / 87 days). Values
+  unchanged; see the 2026-12-07 entry.
 - **Vallet competing-risk code 2 maps to 0.** `agvhd` is three-level: 0 = no
   aGVHD (n=21), 1 = aGVHD (n=72), 2 = died before developing aGVHD (n=25). The
   25 never developed aGVHD, so the binary outcome is 0 — but their follow-up
@@ -222,12 +228,11 @@ Shared helpers: `organ_involved()`, `organ_patterns`, `parse_liu_agvhd_grade()`,
   mapped onto 1/2/3 so `cgvhd_stage` is usable across studies. They share an
   ordinal structure but are not the same instrument — treat cross-study
   severity comparisons with the same caution as `gvhd_stage_note` above.
-- **Ingham cGVHD is a real all-negative.** `cgvhd` is present in the source and
-  constant 0 across the cohort, so Ingham contributes 96 confirmed cGVHD
-  negatives (plus the blank extraction control ERR2666947; see 2026-12-07
-  entry). SUPERSEDED 2026-12-03: see Round 1 corrections ("Ingham `cgvhd`
-  triple = NA for every patient") in `Merging/CLAUDE.md` — the source flag is
-  unreliable.
+- **Ingham cGVHD is a real all-negative.** SUPERSEDED 2026-12-07 — the
+  source flag is unreliable (Table S1 reports cGVHD in 5 of 30 subcohort
+  patients and Fig. 6 says P24 developed cGVHD on day +187, both
+  contradicting the source 0 for every patient). The entire cGVHD triple is
+  now NA for every Ingham row; see the 2026-12-07 entry.
 
 ### Bug found and fixed
 
@@ -403,7 +408,7 @@ Cross-check from `invalid_binary_values` QA: no non-0/1 values in `anc_engraftme
 ### Decisions taken along the way
 
 - **Ingham `censor`**: Values range 1561–2286 days (4–6 years post-transplant), confirming they are end-of-study administrative censoring dates, not death times. Six dead patients have `tte_death` values of 9–784 days with `censor` values all above 1500 days. One patient has both `death = NA` and `censor = NA`; both new columns are NA for that patient. Suffixed local `censor_day_num` to avoid transmute() shadowing the raw `censor` column.
-- **Liu `right_censor_time` vs `time_to_death`**: For 16 of 18 deceased patients these are equal. Patient NYYC95BI has `time_to_death = 345` and `right_censor_time = 365` (diff = +20 days). A `right_censor_time` later than the death day is logically impossible for an end-of-observation column; used `time_to_death = 345` (confirmed by Sophie). Patient CCHWVERY has `deceased = 1` but `time_to_death = NA`; `right_censor_time = 100` used, reason = `death`.
+- **Liu `right_censor_time` vs `time_to_death`**: For 16 of 18 deceased patients these are equal. Patient NYYC95BI has `time_to_death = 345` and `right_censor_time = 365` (diff = +20 days). A `right_censor_time` later than the death day is logically impossible for an end-of-observation column; used `time_to_death = 345` (confirmed by Sophie). Patient CCHWVERY has `deceased = 1` but `time_to_death = NA`; `right_censor_time = 100` used, reason = `death`. SUPERSEDED 2026-12-07 for the death-day column only — CCHWVERY now also gets `death_day_rel_transplant = 100` as an upper bound (assumption; same rule as DAmico P6). End-observation is unchanged. See the 2026-12-07 entry.
 - **Vallet `dat.endstudy`**: SUPERSEDED 2026-12-07. 18 patients carry a `dat.endstudy`; for all 17 deaths it equals `dat.death` (and `dat.lfu`), so dropping it never changes a death row. The one alive patient with `dat.endstudy` (002-2107-P-G = PG216) now censors at `dat.lfu` (day 731, reason `EOS`), not at `dat.endstudy` (day 723). `dat.endstudy` is no longer used. See the 2026-12-07 entry.
 - **Vallet death day**: Pre-computed `death_day_vallet` outside `transmute()` to feed `pmin()` for `end_obs_day_vallet`. This duplicates the formula already used for `death_day_rel_transplant` inside `transmute()`, but avoids transmute() shadowing.
 - **`lost to follow up` never fires in Vallet data**: Confirmed by cross-tabulation (0 patients with `dat.lfu < dat.death` after the 2026-12-07 `dat.endstudy` drop). The vocabulary entry is retained in `end_obs_reason_levels` for schema stability.
@@ -583,7 +588,7 @@ Ingham's 1 NA row is the single sample with no clinical metadata. Liu's 22 NAs a
 - `conditioning_intensity` — categorical: `MAC` | `RIC` | `NMA`
 - `conditioning_regimen` — canonical drug token string, alphabetically sorted and joined by `/`. Token vocabulary: `bu` (busulfan), `cy` (cyclophosphamide), `flu` (fludarabine), `mel` (melphalan), `thio` (thiotepa), `treo` (treosulfan), `vp16` (etoposide). TBI and serotherapy agents are not tokens — they are captured in the binary columns below.
 - `conditioning_tbi` — binary `1`/`0`/`NA`, added to `binary_outcome_cols`
-- `conditioning_serotherapy` — binary `1`/`0`/`NA` (ATG or anti-CD10 antibody), added to `binary_outcome_cols`
+- `conditioning_serotherapy` — binary `1`/`0`/`NA` (ATG; "anti-CD10 antibody" rationale SUPERSEDED 2026-12-07, Ingham X10Ab is unidentified and dropped), added to `binary_outcome_cols`
 
 **Why.** Conditioning intensity is an established predictor of GVHD and engraftment and a required covariate in competing-risks analyses. TBI and serotherapy are independent predictors with separate biological mechanisms; separating them from the drug-token regimen string prevents confounding during modelling.
 
@@ -594,7 +599,7 @@ Ingham's 1 NA row is the single sample with no clinical metadata. Liu's 22 NAs a
 | Artacho2024 | SUPERSEDED 2026-12-07 — `Myelosuppression` is now mapped to `conditioning_intensity` (0 -> MAC, 60 patients / 98 samples; 1 -> RIC, 45 / 74) per Table S1 footnote (e) and Methods (Bacigalupo 2009). `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` remain NA (not recorded). See 2026-12-07 entry. | `Myelosuppression` |
 | DAmico2019 | `conditioning_intensity` = MAC for all 104 samples (rationale SUPERSEDED 2026-12-07 — the paper does not label the regimens "myeloablative"; MAC is inferred from the drug combinations, with the PN group matched to the EN group on conditioning regimen. P7's Cy/Flu/TBI without dose is the weakest case). `conditioning_regimen` from free-text `Conditioning_regimen`: strip/tokenise 6 distinct values. TBI extracted to `conditioning_tbi`. `conditioning_serotherapy` NA — no ATG in source. See 2026-12-07 entry. | `Conditioning_regimen` |
 | Fujimoto2024 | `conditioning_intensity` direct 3-level mapping from `Conditioning_Intensity` (MAC/RIC/NMA). `conditioning_tbi` from `Conditioning_TBI` (yes/no). `conditioning_regimen` and `conditioning_serotherapy` not recorded → NA. | `Conditioning_Intensity`, `Conditioning_TBI` |
-| Ingham2019 | `conditioning_intensity` = MAC for all 96 documented patients (`Myeloabl` non-NA). `conditioning_regimen` assembled from drug-presence flags (binary or dose columns). `conditioning_tbi` from `TBI` column; 7 patients (28 samples) with TBI=NA but Irrad=0 recovered to TBI=0. `conditioning_serotherapy` from `X197ATGmm` (mouse ATG) or `X10Ab` (anti-CD10). The 1 row with `Myeloabl` NA is the blank extraction control ERR2666947 (sample_source = "control"; see 2026-12-07 entry); stays NA across all conditioning columns. | `Myeloabl`, `X233Bu`, `X270Cyclo`, `X284.2Fludarab`, `Total.dose.melphalan..mg.`, `Total.dose.VP16..mg.`, `Total.dose.thiotepa..mg.`, `TBI`, `Irrad`, `X197ATGmm`, `X10Ab` |
+| Ingham2019 | `conditioning_intensity` = MAC for all 96 documented patients (`Myeloabl` non-NA). `conditioning_regimen` assembled from drug-presence flags (binary or dose columns). `conditioning_tbi` from `TBI` column; 7 patients (28 samples) with TBI=NA but Irrad=0 recovered to TBI=0. `conditioning_serotherapy` from `X197ATGmm` only (SUPERSEDED 2026-12-07; was `X197ATGmm` OR `X10Ab`). 23 patients (72 samples); P17 and P22 (6 samples) flip from 1 to 0. The 1 row with `Myeloabl` NA is the blank extraction control ERR2666947 (sample_source = "control"); stays NA across all conditioning columns. | `Myeloabl`, `X233Bu`, `X270Cyclo`, `X284.2Fludarab`, `Total.dose.melphalan..mg.`, `Total.dose.VP16..mg.`, `Total.dose.thiotepa..mg.`, `TBI`, `Irrad`, `X197ATGmm` |
 | Liu2017 | `conditioning_intensity`: High → MAC, Intermediate → RIC, Low → NMA. `conditioning_regimen` from `chemotherapy_regimen`: strip parenthetical dose annotations, split on `/`, remove TBI and ATG tokens, map to canonical names, sort. `conditioning_tbi` and `conditioning_serotherapy` extracted from the same parsed regimen string. Donors NA on all four columns. | `conditioning_intensity`, `chemotherapy_regimen` |
 | Vallet2023 | `conditioning_intensity` from `conditioning`: myeloablative -> MAC. SUPERSEDED 2026-12-07 — non myeloablative now -> RIC (assumption; was NMA), because the source and the parent ALLOZITHRO trial split only MAC vs non-MAC with no defined RIC category. `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` all NA — not recorded in source. See 2026-12-07 entry. | `conditioning` |
 
@@ -662,7 +667,7 @@ No time-to-event columns and no severity columns for any of these. Where a sourc
 | DAmico | myelosuppression, bronchiolitis_obliterans | NA | — |
 | Fujimoto | all four | NA | — |
 | Ingham | all four | NA | — |
-| Liu2017 | bloodstream_infection | literal crosswalk over two free-text columns (see below) | `infection_duringafter_transplant`, `infection_details` |
+| Liu2017 | bloodstream_infection | literal crosswalk over `infection_duringafter_transplant` only (SUPERSEDED 2026-12-07; `infection_details` is pre-baseline history and no longer feeds BSI — 9 of 57 recipients, not 14; see 2026-12-07 entry). | `infection_duringafter_transplant` |
 | Liu2017 | myelosuppression, mucositis, bronchiolitis_obliterans | NA | — |
 | Vallet | bronchiolitis_obliterans | "yes"→1, NA→0 (dictionary explicit: missing = no BOS) | `bos` |
 | Vallet | myelosuppression, mucositis, bloodstream_infection | NA | — |
@@ -674,8 +679,7 @@ No time-to-event columns and no severity columns for any of these. Where a sourc
 - **DAmico BSI NA → 0**: the manuscript explicitly states all BSI events were in the PN group; the EN group had zero BSI. NA therefore genuinely means no event, not missing data. Total 39 yes / 65 no.
 - **Vallet BOS NA → 0**: the data dictionary entry for `bos` states that missing means no BOS. Manuscript Table 1 confirms exactly 2 cases (both confirmed by the 2 "yes" values). Total 2 yes / 116 no.
 - **Mucositis pooling caveat**: Artacho records a bare Yes/No with no stated threshold or grading system; DAmico uses an unnamed I/II/III scale. Both the timing window and the severity threshold are documented as UNCERTAIN in the data dictionary for both sources. Pooling the two columns for analysis compares two undefined thresholds. This caveat must be stated when mucositis is used as a pooled outcome.
-- **Liu BSI**: two free-text infection columns (`infection_duringafter_transplant`, `infection_details`) were read in full. All 45 + 27 = 72 distinct non-NA strings were manually classified (plus NA → 0 for both columns). A recipient is BSI=1 if either column maps to 1 (OR logic). 14 of 57 recipients are classified as BSI=1. A strict regex on bacteremia|bacteraemia|fungemia|candidemia|septic shock|sepsis gives 13 of 57; the extra case is `hepatosplenic candidiasis` (classified 1 as disseminated candidemia equivalent; does not match the regex because the source string names a clinical syndrome rather than the bloodstream event that preceded it).
-- **Liu 6 recipients with both fields empty**: classified BSI=0. "No documented infection" and "not assessed" are indistinguishable in this source.
+- **Liu BSI**: SUPERSEDED 2026-12-07 — only `infection_duringafter_transplant` is used (the post-transplant column). `infection_details` is pre-baseline history (filled for exactly the 29 recipients with `infection_prior_to_transplant = yes`), so it is no longer mapped. 9 of 57 recipients are BSI = 1 (was 14). The 5 flipped recipients (8582NVSS, 9D0DVCHL, BINEWAGB, FPEBR7P4, TNSJJS0H) are logged in the 2026-12-07 entry. The "CNS = central nervous system" rationale (`CMV, CNS, rhinovirus`; `pneumonia, oral candida, CNS, rhinovirus`) was wrong — CNS here is coagulase-negative staphylococci; the call stays 0 because no bloodstream site is named.
 - **Ingham tx_death not harmonized**: `tx_death` (treatment-related death) was deliberately not added as a `treatment_related_death` column per spec.
 
 ### Liu BSI classification (uncertain calls)
@@ -686,15 +690,15 @@ No time-to-event columns and no severity columns for any of these. Where a sourc
 | `C difficile, sepsis, Strep pneumonia, VRE UTI` | col1 | **1** | "sepsis" in HCT implies bacteremia; matches sanity-check regex |
 | `CMV viremia, peritonitis, septic shock` | col1 | **1** | "septic shock"; matches sanity-check regex |
 | `CMV viremia, rhinovirus, influenza, candida glabrata` | col1 | 0 | Candida species without bloodstream site |
-| `CMV, CNS, rhinovirus` | col1 | 0 | CNS = central nervous system in context of other viruses, not CoNS bacteremia |
+| `CMV, CNS, rhinovirus` | col1 | 0 | CNS = coagulase-negative staphylococci (2026-12-07); kept 0 because no bloodstream site is named |
 | `knee 9/2013` | col1 | 0 | Septic joint implied; no bacteremia named |
 | `oral candida, VRE` | col1 | 0 | VRE without bloodstream site |
-| `pneumonia, oral candida, CNS, rhinovirus` | col1 | 0 | Same CNS ambiguity |
+| `pneumonia, oral candida, CNS, rhinovirus` | col1 | 0 | CNS = CoNS (2026-12-07); kept 0 because no bloodstream site is named |
 | `VRE, C difficile, CMV viremia, BK virus, adenovirus` | col1 | 0 | VRE without bloodstream site |
-| `hepatosplenic candidiasis` | col2 | **1** | Disseminated Candida; invasive fungal equivalent to candidemia in HCT context |
-| `neutropenic fever, Abiotopia/strep viridans` | col2 | 0 | Named organisms but no explicit bloodstream site |
-| `port infection` | col2 | 0 | CLABSI vs local port-site ambiguous; classified non-BSI |
-| `propionibacterium acnes` | col2 | 0 | Organism without bloodstream context |
+| `hepatosplenic candidiasis` | col2 | — | SUPERSEDED 2026-12-07 — col2 (`infection_details`) no longer feeds BSI |
+| `neutropenic fever, Abiotopia/strep viridans` | col2 | — | SUPERSEDED 2026-12-07 |
+| `port infection` | col2 | — | SUPERSEDED 2026-12-07 |
+| `propionibacterium acnes` | col2 | — | SUPERSEDED 2026-12-07 |
 
 ### Verification
 
@@ -1154,3 +1158,182 @@ Vallet PG216 end_observation: EOS at day 731 (was EOS at day 723)
   `harmonized_name` / `harmonized_values` for the columns above; mark
   the DAmico `Nutritional_Regimen` row as no longer harmonized
   (superseded by the Patient prefix rule).
+
+## 2026-12-07 — Fujimoto, Ingham, Liu paper-audit corrections
+
+**Decision.** Seven value-changing corrections from the 2026-12-03 paper
+audit, applied to Fujimoto, Ingham and Liu. Fujimoto moves out of the
+organ-list family; Ingham's cGVHD is retired as unreliable; Liu's BSI
+drops the pre-transplant history column.
+
+1. **Fujimoto organ stages from Supplementary Table 2.**
+   `<organ>_gvhd_stage` now comes from `AGVHD_Skin_MaxStage`,
+   `AGVHD_Liver_MaxStage`, `AGVHD_Gut_MaxStage` (parsed into the TSV by
+   `Fujimoto2024/Metadata/Parsing_metadata.qmd`). For AGVHD = 0 patients
+   the stage is coerced to 0 (documented negative) rather than NA.
+   Organ yes/no is unchanged: stage > 0 reproduces `AGVHD_Organ` exactly
+   (14 gut, 14 skin, 2 liver positive). Fujimoto moves to the
+   grade-per-organ family alongside Artacho and DAmico; only Liu still
+   contributes an overall grade through `_stage`. Organ onset days stay
+   the overall onset day (an earliest-possible day for each organ).
+   Patient 045 is overall grade II with gut stage 3 (authors'
+   inconsistency; kept as published).
+2. **Fujimoto 011a and 011b are the same person, two transplants.**
+   Supplementary Table 2 footnote: "Patient #32 was the same patient as
+   #11, re-transplanted after disease relapse". The TSV renames them to
+   `011a` (first HSCT, 8 samples) and `011b` (second HSCT, 7 samples);
+   the harmonizer emits them as two distinct `person` IDs. Sophie will
+   decide downstream whether to exclude one. The natural-sort crosswalk
+   therefore places 011a / 011b where 011 was, and the numeric
+   `Fujimoto_NN` IDs of patients 012-031 shift by one.
+3. **Ingham cGVHD triple = NA for every patient.** The source `cgvhd`
+   flag is 0 for all 30 patients, but Table S1 reports cGVHD within 24
+   months in 5 of 30 subcohort patients and Fig. 6 says P24 developed
+   cGVHD on day +187 (coded 0 in the source). The flag is unreliable;
+   `cgvhd`, `cgvhd_stage` and `cgvhd_day_rel_transplant` are now NA
+   for every Ingham row.
+4. **Ingham `cause_of_death` decoded** from the
+   `Explanation_of_data.docx` legend (fits the paper): 10 -> "graft
+   rejection or failure" (P24, Fig. 6); 22 -> "fungal infection" (P02,
+   the only NRM); 70 -> "relapse" (P09, P10, P30, all relapse == 1);
+   900 -> "other" (P26). 60 = chronic GvHD exists in the legend but
+   not in the data. 6 deaths total; the `EBMT_code_<n>` strings and
+   the "legend is absent" wording are retired.
+5. **Ingham `conditioning_serotherapy` from `X197ATGmm` only.** 23
+   patients (72 samples), matching Table S1 "Anti-thymocyte globulin
+   treatment" (23 of 30 in the subcohort). `X10Ab` is unidentified in
+   the paper and the authors' docx; dropping it moves P17 and P22 (6
+   samples) from 1 to 0.
+6. **Ingham P29 onset = 34 days (TSV correction).** P29's transplant
+   date was corrected to 20-03-2012 in
+   `Ingham2019/Metadata/Parsing_metadata.qmd` (assumption decided with
+   Sophie 2026-12-04; the registry date 03-04-2012 is 14 days later
+   than the authors' own timeline uses). The harmonizer therefore
+   now emits `agvhd_day_rel_transplant` = 34 for P29's three samples
+   (was 20).
+7. **Liu `bloodstream_infection` from `infection_duringafter_transplant`
+   only.** `infection_details` describes pre-baseline (pre-transplant)
+   infections — the column is filled for exactly the 29 recipients with
+   `infection_prior_to_transplant = yes` and its strings match Table S2
+   "Microbial Infection 30 Days Before Baseline" (bacteremia 5,
+   sinusitis 2, C. difficile 2, neutropenia 3). Dropping it flips
+   8582NVSS, 9D0DVCHL, BINEWAGB, FPEBR7P4, TNSJJS0H from 1 to 0:
+   9 of 57 recipients, instead of 14. `liu_bsi_col2_map` is deleted;
+   the `liu_bsi_crosswalk` and `liu_bsi_unrecognized` QA tables cover
+   only the surviving column. The "CNS = central nervous system"
+   rationale in the comments is corrected to "CNS = coagulase-negative
+   staphylococci; call kept at 0 because no bloodstream site is named".
+8. **Liu CCHWVERY death day = 100 (assumption).** `deceased` = 1 with
+   `time_to_death` = NA; `right_censor_time` = 100 (the study landmark).
+   Same rule as DAmico P6 (2026-12-07): assume the death occurred by
+   day 100 and set `death_day_rel_transplant` = 100 as an upper bound.
+   End of observation stays day 100, reason "death".
+9. **Liu blank `cgvhd_severity` stays 0 for every recipient, but as
+   an unverified negative.** 19 recipients carry a stage, 38 blanks.
+   The paper never describes cGVHD, and three of the blank recipients
+   died before day 100 (follow-up 61, 69, 87 days). The values do not
+   change; the log framing moves from "confirmed all-negative" to
+   "unverified and follow-up is short".
+
+### Per-study rules
+
+| Study | Variable | Rule | Source columns |
+|---|---|---|---|
+| Fujimoto | `<organ>_gvhd_stage` | = `AGVHD_<Organ>_MaxStage`; coerce NA -> 0 under AGVHD = 0; organ onset day = overall `AGVHD_TTE` where involved. | `AGVHD`, `AGVHD_Skin_MaxStage`, `AGVHD_Liver_MaxStage`, `AGVHD_Gut_MaxStage`, `AGVHD_Organ`, `AGVHD_TTE` |
+| Fujimoto | `person` | 011a and 011b are distinct `person` IDs (same human, two transplants; natural-sort crosswalk). | `Patient` |
+| Ingham | `cgvhd` triple | NA for every row (source flag unreliable). | — |
+| Ingham | `cause_of_death` | 10 -> graft rejection or failure; 22 -> fungal infection; 70 -> relapse; 900 -> other; otherwise NA. | `cause_of_death` |
+| Ingham | `conditioning_serotherapy` | `X197ATGmm == 1` -> 1; `X197ATGmm == 0` -> 0; NA -> NA. `X10Ab` not used. | `X197ATGmm` |
+| Ingham | P29 onset | From the TSV `agvhd_date` - `transplant_date` after the Parsing_metadata.qmd correction = 34. | `agvhd_date`, `transplant_date` |
+| Liu | `bloodstream_infection` | Recipients only; `liu_bsi_col1_map[infection_duringafter_transplant]`; NA source -> "0"; donors NA. `infection_details` not used. | `infection_duringafter_transplant`, `donor_or_patient` |
+| Liu | `death_day_rel_transplant` | `time_to_death` where present; 100 (upper bound) for CCHWVERY. | `deceased`, `time_to_death`, `right_censor_time`, `host_subject_id` |
+| Liu | `cgvhd` | Shulman-style stage where present, 0 where blank (unverified negative); donors NA. | `cgvhd_severity`, `donor_or_patient` |
+
+### Assumptions logged
+
+- **Liu CCHWVERY death day = 100.** Upper bound; same convention as
+  DAmico P6. The study landmark is day 100 and the other 16 deaths
+  with a day all fall at or before that.
+- **Ingham P29 transplant date = 20-03-2012.** Correction already
+  applied in Parsing_metadata.qmd (decided 2026-12-04 with Sophie);
+  the harmonizer picks up the corrected `agvhd_date -
+  transplant_date` = 34 days without extra logic.
+- **Liu blank cGVHD = 0 for every recipient.** Unverified; 3 blank
+  recipients died before day 100, and the paper never describes cGVHD.
+  Values unchanged; only the log framing is softened.
+
+### Decisions taken along the way
+
+- **Fujimoto NA -> 0 under AGVHD = 0.** The MaxStage columns are blank
+  for AGVHD = 0 patients because the Supplementary Table 2 maximum
+  stage block applies only to the 21 aGVHD patients. CLAUDE.md is
+  explicit that these are documented negatives (no aGVHD -> no organ
+  involvement), so NA -> 0 under AGVHD = 0 keeps the organ outcomes
+  symmetric (0 outcome, 0 stage) and matches how Artacho and DAmico
+  behave. Genuine NAs elsewhere are preserved.
+- **Fujimoto 011a / 011b.** Keeping them as two `person` values is the
+  simplest schema fix. No new column for the shared human identity
+  was added; Sophie can filter downstream if that's wanted.
+- **Ingham cGVHD triple drop, not P24-only fix.** Only P24 can be
+  identified as cGVHD-positive (Fig. 6 legend); the other 4 cannot
+  be identified from the TSV. NA for every row is less misleading
+  than a 1-positive, 29-unknown mix.
+- **Liu `liu_bsi_col2_map` deleted.** With `infection_details` retired,
+  the map has no caller. Keeping it would risk its being wired back in
+  by a future edit.
+- **Ingham sample-count mismatch logged.** CLAUDE.md and the audit
+  both say "6 deaths, 19 sample rows" for `cause_of_death`, but the
+  current TSV has 23 death-sample rows (P02 1 + P09 3 + P10 6 + P24 3
+  + P26 5 + P30 5). The test pins the observed 23; 6 deaths is what
+  the correction actually depends on.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the six real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 271 checks** (258 before; 13 new / rewritten covering
+Fujimoto organ stages and 045 / 011a-011b, Ingham cGVHD NA and
+decoded cause_of_death and ATG-only serotherapy and P29 onset, Liu
+BSI 9/57 with the 5 flipped recipients and CCHWVERY day 100).
+
+**Workbook edits still owed.**
+
+- `Canonical_Schema`:
+  - `cgvhd` / `cgvhd_stage` / `cgvhd_day_rel_transplant`: note that
+    Ingham now contributes NA for every row (unreliable source flag).
+  - `<organ>_gvhd_stage`: definition for Fujimoto is now
+    "maximum organ stage over the aGVHD course (Supplementary Table
+    2); AGVHD = 0 patients coded 0 as a documented negative".
+    `gvhd_stage_note` is simplified: only Liu still carries an overall
+    grade in `_stage`.
+- `Value_Map`:
+  - Ingham `cause_of_death`: 10 -> graft rejection or failure;
+    22 -> fungal infection; 70 -> relapse; 900 -> other. **Delete the
+    workbook note that guessed 70 = GVHD and 10 = relapse** (the
+    reverse of the actual legend).
+  - Ingham `conditioning_serotherapy`: `X197ATGmm` only; remove any
+    `X10Ab` row or caveat.
+  - Ingham `cgvhd`: source value 0 -> harmonized NA (unreliable); drop
+    the "confirmed all-negative" note.
+  - Liu `bloodstream_infection`: remove the `infection_details` rows
+    and the BSI crosswalk entries for that column. The `col1` entries
+    are unchanged; mark the "CNS" entries with "CoNS, no bloodstream
+    site" rather than "central nervous system".
+  - Liu `death_day_rel_transplant`: add the CCHWVERY assumption
+    (day 100, upper bound).
+  - Fujimoto `gut_gvhd_stage` / `skin_gvhd_stage` / `liver_gvhd_stage`:
+    map to the `AGVHD_<Organ>_MaxStage` columns; note the NA -> 0
+    coercion under AGVHD = 0.
+- `Harmonization_Summary`:
+  - Fujimoto: rewrite the GVHD block to reflect the grade-per-organ
+    family move; add the 011a / 011b footnote and the patient 045
+    inconsistency.
+  - Ingham: rewrite the cGVHD row to "NA for every row (source
+    unreliable)"; rewrite the `cause_of_death` row with the four
+    decoded labels; rewrite the serotherapy row as ATG-only.
+  - Liu: rewrite the BSI row for col1-only derivation; add the
+    CCHWVERY assumption to the death row.
+- Per-study sheets (`Fujimoto`, `Ingham`, `Liu`): update the
+  `harmonized_name` / `harmonized_values` cells for every column
+  touched above; also drop the Fujimoto `AGVHD_Severity` -> organ
+  stage copy (the overall grade only feeds `agvhd_grade` now).

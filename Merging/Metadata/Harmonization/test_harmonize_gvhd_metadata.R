@@ -326,9 +326,61 @@ if (!all(file.exists(full))) {
           all(fm$gut_gvhd[skin_only] == "0") &&
           all(fm$liver_gvhd[skin_only] == "0") &&
           all(fm$skin_gvhd[skin_only] == "1"))
-  check("Fujimoto organ stage equals the overall grade where involved",
-        identical(fm$gut_gvhd_stage[fm$gut_gvhd == "1"],
-                  fm$agvhd_grade[fm$gut_gvhd == "1"]))
+  # Organ stage now comes from AGVHD_<Organ>_MaxStage (2026-12-07): the stage
+  # is a per-organ maximum over the aGVHD course, not the overall grade. For
+  # AGVHD = 0 patients the stage is 0 (documented negative), not the raw NA
+  # the TSV carries.
+  check("Fujimoto gut_gvhd_stage equals AGVHD_Gut_MaxStage for aGVHD+ patients",
+        {
+          pos <- raw$fujimoto$AGVHD == 1
+          identical(as.numeric(fm$gut_gvhd_stage[pos]),
+                    as.numeric(raw$fujimoto$AGVHD_Gut_MaxStage[pos]))
+        })
+  check("Fujimoto skin_gvhd_stage equals AGVHD_Skin_MaxStage for aGVHD+ patients",
+        {
+          pos <- raw$fujimoto$AGVHD == 1
+          identical(as.numeric(fm$skin_gvhd_stage[pos]),
+                    as.numeric(raw$fujimoto$AGVHD_Skin_MaxStage[pos]))
+        })
+  check("Fujimoto liver_gvhd_stage equals AGVHD_Liver_MaxStage for aGVHD+ patients",
+        {
+          pos <- raw$fujimoto$AGVHD == 1
+          identical(as.numeric(fm$liver_gvhd_stage[pos]),
+                    as.numeric(raw$fujimoto$AGVHD_Liver_MaxStage[pos]))
+        })
+  check("Fujimoto organ yes/no unchanged: stage > 0 reproduces AGVHD_Organ",
+        {
+          gut_match  <- (as.numeric(raw$fujimoto$AGVHD_Gut_MaxStage) > 0) ==
+            (fm$gut_gvhd == "1")
+          skin_match <- (as.numeric(raw$fujimoto$AGVHD_Skin_MaxStage) > 0) ==
+            (fm$skin_gvhd == "1")
+          liver_match <- (as.numeric(raw$fujimoto$AGVHD_Liver_MaxStage) > 0) ==
+            (fm$liver_gvhd == "1")
+          # organ == NA means AGVHD = 0, where we want stage == 0 to match
+          # outcome == 0, which is already the case.
+          all(gut_match, na.rm = TRUE) &&
+            all(skin_match, na.rm = TRUE) &&
+            all(liver_match, na.rm = TRUE)
+        })
+  check("Fujimoto AGVHD=0 patients get organ stage 0 (documented negative)",
+        {
+          neg <- raw$fujimoto$AGVHD == 0
+          all(as.numeric(fm$gut_gvhd_stage)[neg] == 0) &&
+            all(as.numeric(fm$skin_gvhd_stage)[neg] == 0) &&
+            all(as.numeric(fm$liver_gvhd_stage)[neg] == 0)
+        })
+  check("Fujimoto patient 045: overall grade II, gut stage 3 (authors' inconsistency)",
+        {
+          p045 <- raw$fujimoto$Patient == "045"
+          all(as.numeric(fm$agvhd_grade)[p045] == 2) &&
+            all(as.numeric(fm$gut_gvhd_stage)[p045] == 3)
+        })
+  check("Fujimoto 011a and 011b are distinct person IDs (same human, two transplants)",
+        {
+          p11a <- unique(fm$person[raw$fujimoto$Patient == "011a"])
+          p11b <- unique(fm$person[raw$fujimoto$Patient == "011b"])
+          length(p11a) == 1 && length(p11b) == 1 && p11a != p11b
+        })
   check("Fujimoto organ day equals the overall onset day where involved",
         identical(fm$skin_gvhd_day_rel_transplant[fm$skin_gvhd == "1"],
                   fm$agvhd_day_rel_transplant[fm$skin_gvhd == "1"]))
@@ -363,15 +415,48 @@ if (!all(file.exists(full))) {
   check("Vallet cGVHD onset days are positive",
         all(as.numeric(vm$cgvhd_day_rel_transplant) > 0, na.rm = TRUE))
 
-  # --- Ingham: overall only, cGVHD constant 0 -------------------------------
+  # --- Ingham: overall only, cGVHD triple NA for every row -------------------
   im <- md[md$study == study_labels[["ingham"]], ]
   check("Ingham leaves every organ-specific column NA",
         all(is.na(im$gut_gvhd)) && all(is.na(im$skin_gvhd)) &&
           all(is.na(im$liver_gvhd)))
-  check("Ingham cgvhd is 0 for all documented patients",
-        all(im$cgvhd == "0", na.rm = TRUE))
+  check("Ingham cgvhd triple is NA for every row (source flag unreliable)",
+        all(is.na(im$cgvhd)) && all(is.na(im$cgvhd_stage)) &&
+          all(is.na(im$cgvhd_day_rel_transplant)))
   check("Ingham aGVHD onset days are positive",
         all(as.numeric(im$agvhd_day_rel_transplant) > 0, na.rm = TRUE))
+  # P29's transplant date correction is already in the TSV; the onset day is
+  # agvhd_date - transplant_date = 34 days (was 20).
+  check("Ingham P29 aGVHD onset day = 34 (after transplant-date correction)",
+        {
+          p29 <- raw$ingham$patient == "P29" & !is.na(raw$ingham$patient)
+          # P29 is agvhd == 1, so the day is masked by the event.
+          days <- as.numeric(im$agvhd_day_rel_transplant[p29])
+          all(days == 34, na.rm = TRUE) && sum(!is.na(days)) == 3
+        })
+  # cause_of_death decoded from the Explanation_of_data.docx legend.
+  check("Ingham cause_of_death decoded: 10/22/70/900 -> text labels",
+        {
+          pat_cod <- im %>% dplyr::filter(!is.na(cause_of_death)) %>%
+            dplyr::distinct(person, cause_of_death)
+          expected <- c("graft rejection or failure", "fungal infection",
+                        "relapse", "relapse", "relapse", "other")
+          sort(pat_cod$cause_of_death) %>%
+            identical(sort(expected)) &&
+            all(pat_cod$cause_of_death %in%
+                  c("graft rejection or failure", "fungal infection",
+                    "relapse", "other"))
+        })
+  check("Ingham cause_of_death: 6 deaths (23 sample rows in current TSV)",
+        {
+          # CLAUDE.md and the audit both say 19 sample rows; actual TSV is 23
+          # (P02 1 + P09 3 + P10 6 + P24 3 + P26 5 + P30 5). 6 deaths is what
+          # matters; the row count is pinned to the observed value.
+          sum(!is.na(im$cause_of_death)) == 23 &&
+            length(unique(im$person[!is.na(im$cause_of_death)])) == 6
+        })
+  check("Ingham no EBMT_code_<n> strings remain",
+        !any(grepl("^EBMT_code_", im$cause_of_death)))
 
   # --- DAmico: one onset day shared across involved organs ------------------
   dm <- md[md$study == study_labels[["damico"]], ]
@@ -1060,11 +1145,16 @@ if (!all(file.exists(full))) {
             as.integer(raw$ingham$Irrad) == 0L
           all(im$conditioning_tbi[recovered] == "0")
         })
-  check("Ingham serotherapy == 1 wherever ATG or anti-CD10 administered",
+  check("Ingham serotherapy = X197ATGmm only (23 patients, 72 samples; P17/P22 flip to 0)",
         {
-          sero_yes <- (!is.na(raw$ingham$X197ATGmm) & raw$ingham$X197ATGmm == 1) |
-            (!is.na(raw$ingham$X10Ab)     & raw$ingham$X10Ab     == 1)
-          all(im$conditioning_serotherapy[sero_yes] == "1")
+          atg <- raw$ingham$X197ATGmm == 1 & !is.na(raw$ingham$X197ATGmm)
+          no_atg <- raw$ingham$X197ATGmm == 0 & !is.na(raw$ingham$X197ATGmm)
+          p17_p22 <- raw$ingham$patient %in% c("P17", "P22")
+          all(im$conditioning_serotherapy[atg] == "1") &&
+            all(im$conditioning_serotherapy[no_atg] == "0") &&
+            all(im$conditioning_serotherapy[p17_p22] == "0") &&
+            sum(im$conditioning_serotherapy == "1", na.rm = TRUE) == 72 &&
+            length(unique(raw$ingham$patient[atg])) == 23
         })
   check("Ingham conditioning_regimen contains no TBI or ATG tokens",
         !any(grepl("\\btbi\\b|\\batg\\b",
@@ -1243,28 +1333,45 @@ if (!all(file.exists(full))) {
             tolower(raw$liu$donor_or_patient) == "patient"
           all(lm$bloodstream_infection[rows] == "1")
         })
-  check("Liu col2 BSI=1 strings yield bloodstream_infection='1'",
-        {
-          bsi2_strings <- names(liu_bsi_col2_map)[liu_bsi_col2_map == "1"]
-          rows <- raw$liu$infection_details %in% bsi2_strings &
-            tolower(raw$liu$donor_or_patient) == "patient"
-          all(lm$bloodstream_infection[rows] == "1")
-        })
-  check("Liu recipient rows with both fields NA/empty get bloodstream_infection='0'",
+  check("Liu recipient rows with infection_duringafter_transplant NA get BSI 0",
         {
           donor_flag <- tolower(raw$liu$donor_or_patient) == "donor"
-          both_empty <- is.na(raw$liu$infection_duringafter_transplant) &
-            is.na(raw$liu$infection_details)
-          all(lm$bloodstream_infection[both_empty & !donor_flag] == "0")
+          empty <- is.na(raw$liu$infection_duringafter_transplant)
+          all(lm$bloodstream_infection[empty & !donor_flag] == "0")
+        })
+  # The 5 recipients that previously got BSI = 1 only via infection_details
+  # now flip to 0 (decided 2026-12-03 with Sophie). 9 of 57 recipients, not 14.
+  check("Liu BSI dropped infection_details: 5 recipients flip to 0, total 9/57",
+        {
+          flipped_ids <- c("8582NVSS", "9D0DVCHL", "BINEWAGB",
+                           "FPEBR7P4", "TNSJJS0H")
+          flipped <- raw$liu$host_subject_id %in% flipped_ids
+          all(lm$bloodstream_infection[flipped] == "0") &&
+            sum(lm$bloodstream_infection == "1", na.rm = TRUE) == 9
+        })
+  check("Liu BSI crosswalk has only the infection_duringafter_transplant column",
+        all(qa$liu_bsi_crosswalk$column == "infection_duringafter_transplant"))
+
+  # CCHWVERY: deceased with no time_to_death; death day assumed = 100 (upper
+  # bound; same rule as DAmico P6).
+  check("Liu CCHWVERY death_day_rel_transplant = 100 (assumption)",
+        {
+          cc <- raw$liu$host_subject_id == "CCHWVERY"
+          all(lm$death_day_rel_transplant[cc] == "100") &&
+            all(lm$death[cc] == "1")
+        })
+  check("Liu death day reproduces time_to_death for the other 17 deaths",
+        {
+          other_deaths <- raw$liu$deceased == 1 &
+            !is.na(raw$liu$time_to_death) &
+            raw$liu$host_subject_id != "CCHWVERY"
+          expected <- as.character(as.numeric(raw$liu$time_to_death[other_deaths]))
+          all(lm$death_day_rel_transplant[other_deaths] == expected)
         })
 
-  cat("\n  --- Liu BSI crosswalk (col1) ---\n")
+  cat("\n  --- Liu BSI crosswalk (infection_duringafter_transplant only) ---\n")
   cw <- qa$liu_bsi_crosswalk
-  print(as.data.frame(cw[cw$column == "infection_duringafter_transplant", ]),
-        row.names = FALSE)
-  cat("\n  --- Liu BSI crosswalk (col2) ---\n")
-  print(as.data.frame(cw[cw$column == "infection_details", ]),
-        row.names = FALSE)
+  print(as.data.frame(cw), row.names = FALSE)
 
   # --- Vallet -----------------------------------------------------------------
   check("Vallet bos='yes' → bronchiolitis_obliterans='1'",
