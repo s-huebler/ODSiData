@@ -402,14 +402,16 @@ and log each one in the decision log.
   the code comment calling it a toxicity outcome. Artacho was the only source
   of `myelosuppression`, so DROP `myelosuppression` from `target_cols`,
   `binary_outcome_cols` and the secondary-outcome QA (it would be all NA).
-- **Artacho nutrition.** `Parenteral.Nutrition` Yes -> `parenteral`, No ->
+- **Artacho nutrition (DONE 2026-12-07 in the harmonizer).**
+  `Parenteral.Nutrition` Yes -> `parenteral`, No ->
   `oral` (was `enteral`, which nothing in the paper supports; "No" means no
   PN, and oral intake is the reasonable assumption, decided with Sophie). The
   flag describes the transplant course, so it is kept only for the 68
   post-transplant samples (Artacho's post samples, days 11-17); the 104
   pre-transplant samples (days -12 to 0) get `nutrition` NA. Log both choices.
 - **Nutrition is "support during the transplant course" for every study
-  (decided 2026-12-03).** Samples taken before transplant (day < 0 for
+  (decided 2026-12-03; DONE 2026-12-07 in the harmonizer).** Samples taken
+  before transplant (day < 0 for
   DAmico and Vallet; Artacho's pre samples, which include day 0) get
   `nutrition` NA. DAmico: the 20 PRE samples (days -15 to 0 after the
   Figure 1 correction below) lose their feeding-group label; identify them by
@@ -506,7 +508,8 @@ and log each one in the decision log.
   1647.7 -> 1661.7). P29's aGVHD onset day becomes 34 (was 20), so its day-31
   sample is now before onset. Log it as an assumption.
 - **DAmico PRE-sample days corrected to Figure 1 (decided with Sophie
-  2026-12-04).** The paper gives no exact day for the pre-HSCT sample and does
+  2026-12-04; TSV correction in Parsing_metadata.qmd, harmonizer pin DONE
+  2026-12-07).** The paper gives no exact day for the pre-HSCT sample and does
   not say whether it was taken before or during conditioning ("pre-HSCT fecal
   sample", "baseline (PRE)"); Figure 1, the per-patient sampling timeline, is
   the only timing source. Seven hand-coded entries in `pre_hsct_estimates`
@@ -520,19 +523,19 @@ and log each one in the decision log.
   figure reading. Dictionary `Timepoint` row updated (PRE days read from
   Figure 1, not "derived from study design").
 - **DAmico mucositis unchanged: "/" (E2) and blank (E5) stay 0 (decided with
-  Sophie 2026-12-04).** Both are read as "none" ("/" is a conventional mark
+  Sophie 2026-12-04; DONE 2026-12-07 in the harmonizer).** Both are read as "none" ("/" is a conventional mark
   for none; blank means none elsewhere in Table S2). Only fix the code comment
   and log text: drop the "documents mucositis only as a graded adverse event"
   rationale, and the counts are 1 patient / 5 samples each, not 5 patients.
 - **DAmico P6 death day = 100 (assumption, decided with Sophie 2026-12-04;
-  same rule as Liu CCHWVERY).** Table S2 gives P6 "Outcome at +100 = d" with
+  DONE 2026-12-07 in the harmonizer; same rule as Liu CCHWVERY).** Table S2 gives P6 "Outcome at +100 = d" with
   no death day (last sample day 36). Set `death_day_rel_transplant` = 100 (an
   upper bound) and end of observation day 100, reason `"death"` (was
   `"administrative"`); the other 19 patients stay `"administrative"` at 100.
   Log it as an assumption. Also log that DAmico's end of observation refers
   to clinical follow-up, not sampling: P8 has a sample at day 120.
 - **DAmico `conditioning_intensity` = MAC for all 20 stays (decided with
-  Sophie 2026-12-04); only the rationale changes.** The paper never says
+  Sophie 2026-12-04; DONE 2026-12-07 in the harmonizer); only the rationale changes.** The paper never says
   "myeloablative" (Table S2 header is just "Conditioning regimen"), so the
   old "manuscript asserts MAC" rationale is false. New rationale: the EN
   group's regimens (Bu/TT/Flu, Bu/TT/Cy, Treo/TT/Flu) are conventionally
@@ -543,7 +546,7 @@ and log each one in the decision log.
   no EN regimen counterpart and is the weakest case. Fix the code comment,
   log entry and dictionary `Conditioning_regimen` row.
 - **DAmico `nutrition` = the paper's study group (decided with Sophie
-  2026-12-04).** E prefix -> `enteral`, P prefix -> `parenteral`, replacing
+  2026-12-04; DONE 2026-12-07 in the harmonizer).** E prefix -> `enteral`, P prefix -> `parenteral`, replacing
   the EN/PN token rule. Section 2.1 assigns groups by rule (EN > 7 days
   post-HSCT = EN group; total PN or EN < 7 days = PN group), and every result
   uses those groups. Changes: E10 (EN +1/+10 then PN +10/+13) mixed ->
@@ -554,7 +557,7 @@ and log each one in the decision log.
   remove any RCT, randomisation or crossover wording from the code comments
   and log.
 - **Vallet "non myeloablative" -> RIC (assumption, decided with Sophie
-  2026-12-04; was NMA).** The source, Vallet Table 1/S1 and the parent
+  2026-12-04; DONE 2026-12-07 in the harmonizer; was NMA).** The source, Vallet Table 1/S1 and the parent
   ALLOZITHRO trial split only myeloablative vs nonmyeloablative, with no RIC
   category or definition, so the second level is "everything not MAC". For an
   adult 2014-2015 cohort (median age 55) most are likely RIC. 35 patients, 88
@@ -563,7 +566,7 @@ and log each one in the decision log.
   patients present" comment and the log's "non myeloablative -> NMA; no RIC
   patients".
 - **Vallet end of observation from `dat.lfu` and death only (decided with
-  Sophie 2026-12-04).** `dat.endstudy` is filled for 18 patients: for 17 it
+  Sophie 2026-12-04; DONE 2026-12-07 in the harmonizer).** `dat.endstudy` is filled for 18 patients: for 17 it
   equals the death date, and the only other is PG216 (002-2107-P-G, relapsed,
   alive), endstudy 2016-07-21 (day 723) vs lfu 2016-07-29 (day 731). Censor
   PG216 at lfu, day 731, reason `"EOS"`, like the other 32 survivors; drop

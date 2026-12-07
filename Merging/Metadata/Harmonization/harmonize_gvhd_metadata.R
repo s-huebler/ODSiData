@@ -508,12 +508,36 @@ gvhd_prophylaxis_cni_levels <- c("cyclosporine", "tacrolimus")
 # -----------------------------------------------------------------------------
 # nutrition
 #
-# Type of nutritional support received. Source encodings handled:
-#   Artacho  "Yes" / "No" in Parenteral.Nutrition → parenteral / enteral
-#   DAmico   free-text regimen string containing "EN" and/or "PN" tokens
-#            → enteral / parenteral / mixed
-#   Vallet   French "parenterale" → parenteral; "enteral" and "oral" pass through
+# Nutritional support received during the transplant course (decided
+# 2026-12-03 with Sophie). This is a course-level exposure, not status at
+# sampling, so samples drawn before transplant are not covered and get NA
+# regardless of what the patient-level source column holds. Per-study
+# source encodings and the pre-transplant masks:
+#
+#   Artacho  "Yes" / "No" in Parenteral.Nutrition → parenteral / oral.
+#            "No" means "did not receive parenteral nutrition" (Table S1
+#            Yes/No column, Table S4 footnote c). Oral intake is the
+#            default assumption for an adult allo-HSCT cohort with no
+#            enteral or tube feeding column; it is not enteral. Pre-
+#            transplant samples (Timepoint <= 0, 104 samples) get NA.
+#   DAmico   The paper's trial groups are assigned per patient by rule
+#            (Methods 2.1: EN group = enteral > 7 days post-HSCT; PN group
+#            = total PN or EN < 7 days), and every result uses those
+#            groups. The TSV encodes the group in the Patient prefix: E
+#            → enteral, P → parenteral. The study is NOT randomized (PN
+#            patients were matched to EN patients). Three patients
+#            (E10, P6, P9) had a short EN window then PN; the EN/PN-token
+#            rule previously labelled them "mixed", which drops the
+#            paper's own group assignment and is replaced here. "mixed"
+#            stays in nutrition_levels but is now unused. The 20 PRE
+#            samples (identified by the PRE label in HostID, not by
+#            day <= 0, since P7's PRE sample now reads as day 0) get NA.
+#   Vallet   French "parenterale" → parenteral; "enteral" and "oral" pass
+#            through. Samples with j.hsct < 0 (21 samples, 19 of which
+#            currently carry a value) get NA.
 # -----------------------------------------------------------------------------
+# "mixed" is kept for schema stability but is no longer emitted by any
+# round 1 study after the 2026-12-03 nutrition rule change.
 nutrition_levels <- c("parenteral", "enteral", "mixed", "oral")
 
 harmonize_nutrition <- function(x) {
@@ -648,13 +672,22 @@ harmonize_artacho <- function(df, person_crosswalk) {
   # gvhd_prophylaxis / gvhd_prophylaxis_cni: no prophylaxis column in the
   # source at all → both stay NA via to_schema().
 
-  # Parenteral.Nutrition is Yes/No with no NAs; Yes → parenteral, No → enteral.
+  # Parenteral.Nutrition is Yes/No with no NAs; Yes -> parenteral, No -> oral
+  # (not enteral — "No" means "did not receive parenteral nutrition" per
+  # Table S1 Yes/No column and Table S4 footnote c; nothing in the paper
+  # supports enteral tube feeding, so oral is the default for this cohort,
+  # decided with Sophie 2026-12-03). Nutrition is a course-level exposure,
+  # so pre-transplant samples (Timepoint <= 0, 104 of 172) get NA.
   pn_flag <- str_to_lower(clean_chr(df[["Parenteral.Nutrition"]]))
-  nutrition_artacho <- harmonize_nutrition(case_when(
-    pn_flag == "yes" ~ "parenteral",
-    pn_flag == "no"  ~ "enteral",
-    TRUE             ~ NA_character_
-  ))
+  nutrition_artacho <- if_else(
+    !is.na(sample_day) & sample_day <= 0,
+    NA_character_,
+    harmonize_nutrition(case_when(
+      pn_flag == "yes" ~ "parenteral",
+      pn_flag == "no"  ~ "oral",
+      TRUE             ~ NA_character_
+    ))
+  )
   # Transplant.source is numeric: 1 = bone marrow, 2 = umbilical cord blood,
   # 3 = peripheral blood stem cells. No NAs.
   tx_src <- as_num(df[["Transplant.source"]])
@@ -704,6 +737,14 @@ harmonize_damico <- function(df, person_crosswalk) {
   df <- ensure_sample_id(df)
   sample_day <- as_num(df[["Timepoint"]])
   outcome_100 <- str_to_lower(clean_chr(df[["Outcome_at_100"]]))
+  # PRE samples are identified by the "PRE" tag in HostID (20 rows, 1 per
+  # patient), not by day <= 0, because P7's PRE sample now reads as day 0
+  # after the Figure 1 correction (DAmico2019/Metadata/Parsing_metadata.qmd,
+  # see the 2026-12-03 audit and the 2026-12-07 corrections entry).
+  is_pre_sample <- str_detect(clean_chr(df[["HostID"]]), "PRE")
+  # E prefix -> enteral group, P prefix -> parenteral group (Methods 2.1
+  # group rule).
+  patient_prefix <- str_to_upper(str_sub(clean_chr(df[["Patient"]]), 1L, 1L))
 
   # Grade-per-organ study, but unlike Artacho it records a single aGVHD onset
   # day (gvhd_day = day of first clinical aGVHD diagnosis, any organ) and no
@@ -716,11 +757,17 @@ harmonize_damico <- function(df, person_crosswalk) {
   skin_stage <- as_num(df[["Skin_gvhd_grade"]])
   liver_stage <- as_num(df[["liver_gvhd_grade"]])
   # Conditioning. Conditioning_regimen is the preparative regimen (see below).
-  # conditioning_intensity = MAC for all 104 samples: the data dictionary labels
-  # the column "Myeloablative conditioning regimen" per Supplementary Table 2.
-  # The five samples with "EDX, FLUDARA, TBI" (Cy+Flu+TBI) are a paediatric
-  # cohort — no TBI dose is recorded so MAC cannot be independently verified,
-  # but we accept the manuscript's assertion. conditioning_serotherapy → NA.
+  # conditioning_intensity = MAC for all 104 samples (decided 2026-12-04 with
+  # Sophie). The paper does NOT label the regimens "myeloablative" (Table S2
+  # header is just "Conditioning regimen"), so the earlier "manuscript asserts
+  # MAC" rationale was wrong. New rationale: the EN group's regimens
+  # (Bu/TT/Flu, Bu/TT/Cy, Treo/TT/Flu) are conventionally myeloablative, and
+  # the Methods say the PN group was matched to the EN group on conditioning
+  # regimen (among other variables), so the same label is applied to both.
+  # Weakest case: P7 (Cy/Flu/TBI, 5 samples) has no EN-group counterpart and
+  # no TBI dose; labelled MAC by inference, flagged in the decision log.
+  # conditioning_serotherapy -> NA (not reported; 4 haploidentical BM
+  # transplants make "no ATG" unverifiable).
   dm_cond_src <- str_to_upper(str_squish(clean_chr(df[["Conditioning_regimen"]])))
   dm_regimen <- case_when(
     is.na(dm_cond_src)                    ~ NA_character_,
@@ -741,11 +788,11 @@ harmonize_damico <- function(df, person_crosswalk) {
   # Both columns stay NA via to_schema().
 
   # Secondary outcomes.
-  # Mucositis_grade I/II/III → 1; "/" (ungraded, n=5) → 0; NA (n=5) → 0.
-  # An ungraded DAmico patient is treated as mucositis-free rather than unknown
-  # because the source manuscript documents mucositis only as a graded adverse
-  # event; "/" denotes "not assessed at a grade", which in this cohort is
-  # indistinguishable from no mucositis.
+  # Mucositis_grade I/II/III -> 1; "/" (E2 only, 5 samples) -> 0; blank
+  # (E5 only, 5 samples) -> 0. Both are read as "none" (decided with Sophie
+  # 2026-12-04): "/" is a conventional mark for no finding, and blank cells
+  # mean "none" elsewhere in Table S2. The earlier "documents mucositis only
+  # as a graded adverse event" rationale is dropped as unsupported.
   dm_mucositis_grade <- clean_chr(df[["Mucositis_grade"]])
   dm_mucositis <- case_when(
     dm_mucositis_grade %in% c("I", "II", "III") ~ "1",
@@ -776,16 +823,25 @@ harmonize_damico <- function(df, person_crosswalk) {
     TRUE          ~ NA_character_
   ))
 
-  # Nutritional_Regimen is a free-text string encoding EN and/or PN windows,
-  # e.g. "EN (+0/+12)", "PN (+0/+16)", "EN (+1/+10); PN (+10/+13)".
-  reg <- clean_chr(df[["Nutritional_Regimen"]])
-  nutrition_damico <- harmonize_nutrition(case_when(
-    is.na(reg)                                    ~ NA_character_,
-    str_detect(reg, "EN") & str_detect(reg, "PN") ~ "mixed",
-    str_detect(reg, "EN")                         ~ "enteral",
-    str_detect(reg, "PN")                         ~ "parenteral",
-    TRUE                                          ~ NA_character_
-  ))
+  # Nutrition is the paper's study-group assignment, applied to every sample
+  # in the post-transplant window (decided with Sophie 2026-12-04). Methods
+  # 2.1 assigns groups by rule (EN > 7 days post-HSCT -> EN group; total PN
+  # or EN < 7 days -> PN group), and the TSV encodes the group in the
+  # Patient prefix: E -> enteral, P -> parenteral. The earlier EN/PN-token
+  # rule labelled E10, P6 and P9 "mixed" (13 samples), dropping the paper's
+  # own grouping; replaced here, so "mixed" is now unused. The study is NOT
+  # randomised — PN patients were matched to EN patients on age, stem cell
+  # source, disease and conditioning regimen. PRE samples (identified by
+  # HostID PRE, not day <= 0) get NA.
+  nutrition_damico <- if_else(
+    is_pre_sample,
+    NA_character_,
+    harmonize_nutrition(case_when(
+      patient_prefix == "E" ~ "enteral",
+      patient_prefix == "P" ~ "parenteral",
+      TRUE                  ~ NA_character_
+    ))
+  )
 
   out <- df %>%
     transmute(
@@ -830,9 +886,18 @@ harmonize_damico <- function(df, person_crosswalk) {
         outcome_100 == "a" ~ FALSE,
         TRUE ~ NA
       )),
-      # Follow-up was administratively censored at day +100 for all subjects;
-      # no later outcome date is recorded in the source.
-      end_observation_reason = "administrative",
+      # P6 is the only death (Table S2 "Outcome at +100 = d", no death day;
+      # last P6 sample is day 36). Decided with Sophie 2026-12-04, same rule
+      # as Liu CCHWVERY: assume the death occurred by day 100 and set
+      # death_day_rel_transplant = 100 as an upper bound.
+      death_day_rel_transplant = if_else(outcome_100 == "d", 100, NA_real_),
+      # End of observation. P6 (the one death) uses "death" at day 100;
+      # every other patient stays "administrative" at day 100 (follow-up
+      # was clinically censored at day 100 for the whole cohort). End of
+      # observation covers clinical follow-up, not sampling: P8 has a
+      # sample at day 120 (BP8P120) that lies outside this window.
+      end_observation_reason = if_else(outcome_100 == "d", "death",
+                                        "administrative"),
       end_observation_day_rel_transplant = 100,
       mucositis = dm_mucositis,
       bloodstream_infection = dm_bsi
@@ -1452,7 +1517,15 @@ harmonize_vallet <- function(df, person_crosswalk) {
   death_event <- !is.na(death_raw)
   # Suffixed: Vallet has a raw column literally named 'nutrition'; the bare name
   # inside transmute() would resolve to the source column instead of this local.
-  nutrition_vallet <- harmonize_nutrition(df[["nutrition"]])
+  # Nutrition is a course-level exposure (Table S2: "during the procedure"), so
+  # samples drawn before transplant (j.hsct < 0, 21 samples) get NA regardless
+  # of the patient-level source value; 19 of those 21 currently carry a value
+  # (decided with Sophie 2026-12-03).
+  nutrition_vallet <- if_else(
+    !is.na(sample_day) & sample_day < 0,
+    NA_character_,
+    harmonize_nutrition(df[["nutrition"]])
+  )
   # csh_type: PBC = peripheral blood stem cells, cord blood = umbilical cord
   # blood, bone marrow = bone marrow. No NAs.
   csh <- str_to_lower(clean_chr(df[["csh_type"]]))
@@ -1502,34 +1575,29 @@ harmonize_vallet <- function(df, person_crosswalk) {
   cgvhd_date <- parse_date_flexible(df[["dat_cgvhd"]])
   cgvhd_event <- !is.na(cgvhd_date)
 
-  # End of observation: earliest of last-follow-up, end-of-study, and death.
-  # dat.lfu is present for all 50 patients; dat.endstudy is patient-specific
-  # and NA for 32/50 (those patients' lfu serves as the censoring date, reason
-  # EOS). No patient has dat.lfu < dat.endstudy, so "lost to follow up" never
-  # fires in this cohort but the logic is preserved for correctness.
+  # End of observation: earliest of last-follow-up and death; dat.endstudy
+  # is NOT used (decided with Sophie 2026-12-04). dat.endstudy is filled
+  # for 18 patients: for the 17 deaths it equals dat.death (and dat.lfu),
+  # so dropping it never changes a death row. The only alive patient with
+  # dat.endstudy is PG216 (002-2107-P-G): endstudy 2016-07-21 (day 723),
+  # lfu 2016-07-29 (day 731). Under the old pmin, PG216 was censored at
+  # day 723; under this rule it is censored at day 731, reason "EOS", like
+  # the other 32 survivors. dat.lfu is present for all 50 patients. No
+  # patient has dat.lfu < dat.death, so "lost to follow up" cannot fire;
+  # the vocabulary entry is retained for schema stability.
   lfu_date <- parse_date_flexible(df[["dat.lfu"]])
-  eos_date <- parse_date_flexible(df[["dat.endstudy"]])
   lfu_day_vallet <- if_else(
     !is.na(lfu_date) & !is.na(transplant_date),
     as.numeric(lfu_date - transplant_date), NA_real_
-  )
-  eos_day_vallet <- if_else(
-    !is.na(eos_date) & !is.na(transplant_date),
-    as.numeric(eos_date - transplant_date), NA_real_
   )
   death_day_vallet <- if_else(
     death_event & !is.na(death_date) & !is.na(transplant_date),
     as.numeric(death_date - transplant_date), NA_real_
   )
-  end_obs_day_vallet <- pmin(lfu_day_vallet, eos_day_vallet, death_day_vallet,
-                              na.rm = TRUE)
+  end_obs_day_vallet <- pmin(lfu_day_vallet, death_day_vallet, na.rm = TRUE)
   end_obs_reason_vallet <- case_when(
-    !is.na(death_day_vallet) &
-      death_day_vallet <= lfu_day_vallet &
-      (is.na(eos_day_vallet) | death_day_vallet <= eos_day_vallet) ~ "death",
-    !is.na(lfu_day_vallet) & !is.na(eos_day_vallet) &
-      lfu_day_vallet < eos_day_vallet ~ "lost to follow up",
-    TRUE ~ "EOS"
+    !is.na(death_day_vallet) ~ "death",
+    TRUE                     ~ "EOS"
   )
 
   # Study-specific override for the two pre-transplant phases. Vallet records
@@ -1547,9 +1615,15 @@ harmonize_vallet <- function(df, person_crosswalk) {
 
   # Conditioning. GOTCHA: `conditioning` is a source column name — use
   # src_cond_vallet to avoid transmute() shadowing it.
-  # Two levels in this cohort: myeloablative → MAC, non myeloablative → NMA.
-  # No RIC patients present. Regimen, TBI and serotherapy columns are not
-  # available in the source and stay NA via to_schema().
+  # Two source levels: myeloablative (15 patients / 30 samples) -> MAC;
+  # non myeloablative (35 patients / 88 samples) -> RIC (assumption
+  # decided with Sophie 2026-12-04; was NMA). Vallet 2023, Table 1 / S1
+  # and the parent ALLOZITHRO trial split only MAC vs non-MAC with no
+  # defined RIC category, so "non myeloablative" here is "everything not
+  # MAC". For a 2014-15 adult cohort (median age 55) most such patients
+  # are likely RIC; RIC and NMA will probably be combined into non-MAC at
+  # analysis. Regimen, TBI and serotherapy are not recorded in the source
+  # and stay NA via to_schema().
 
   # Secondary outcomes.
   # bos: "yes" → 1; NA → 0 (data dictionary explicitly states missing = no BOS;
@@ -1563,7 +1637,7 @@ harmonize_vallet <- function(df, person_crosswalk) {
   intensity_vallet <- case_when(
     is.na(src_cond_vallet)                  ~ NA_character_,
     src_cond_vallet == "myeloablative"      ~ "MAC",
-    src_cond_vallet == "non myeloablative"  ~ "NMA",
+    src_cond_vallet == "non myeloablative"  ~ "RIC",
     TRUE                                    ~ NA_character_
   )
 

@@ -302,17 +302,17 @@ Observed event counts (n_event / n_nonevent / n_missing):
 
 | Study | Source column | Construction |
 |---|---|---|
-| Artacho | `Parenteral.Nutrition` | Yes → parenteral; No → enteral; no NAs |
-| DAmico | `Nutritional_Regimen` | detect "EN" and/or "PN" tokens in free-text string: EN-only → enteral; PN-only → parenteral; both → mixed |
+| Artacho | `Parenteral.Nutrition` | SUPERSEDED 2026-12-07 — Yes -> parenteral, No -> oral (was enteral); PRE samples (Timepoint <= 0) NA. See 2026-12-07 entry. |
+| DAmico | `Nutritional_Regimen` | SUPERSEDED 2026-12-07 — replaced by the Patient-prefix group rule (E -> enteral, P -> parenteral); PRE samples (HostID ~ PRE) NA. See 2026-12-07 entry. |
 | Fujimoto | — | Not recorded; NA |
 | Ingham | — | Not recorded; NA |
 | Liu2017 | — | Not recorded; NA |
-| Vallet | `nutrition` | "parenterale" → parenteral; "enteral" → enteral; "oral" → oral; NA stays NA |
+| Vallet | `nutrition` | "parenterale" -> parenteral; "enteral" -> enteral; "oral" -> oral; NA stays NA. SUPERSEDED 2026-12-07 for pre-transplant samples (j.hsct < 0 -> NA). See 2026-12-07 entry. |
 
 ### Decisions taken along the way
 
-- **Artacho**: Column is `Parenteral.Nutrition` (mixed case, not `parenteral.nutrition`). Values are `Yes`/`No` with no NAs: Yes=30 patients (parenteral), No=75 patients (enteral).
-- **DAmico**: `Nutritional_Regimen` encodes time-windows per modality (e.g. `EN (+0/+12)`, `PN (+0/+16)`, `EN (+1/+10); PN (+10/+13)`). Detection of `"EN"` and `"PN"` substrings classifies the regimen. Per-patient counts: EN-only=10, PN-only=7, both (mixed)=3. No NAs.
+- **Artacho**: Column is `Parenteral.Nutrition` (mixed case, not `parenteral.nutrition`). Values are `Yes`/`No` with no NAs: Yes=30 patients (parenteral), No=75 patients. SUPERSEDED 2026-12-07 — "No" now maps to `oral`, not `enteral`; the 104 pre-transplant samples get NA. See the 2026-12-07 entry.
+- **DAmico**: `Nutritional_Regimen` encodes time-windows per modality (e.g. `EN (+0/+12)`, `PN (+0/+16)`, `EN (+1/+10); PN (+10/+13)`). SUPERSEDED 2026-12-07 — the EN/PN-token rule is replaced by the Patient-prefix group assignment (Methods 2.1: E -> enteral, P -> parenteral), PRE samples get NA, and no study now emits `mixed`. The study is NOT randomised; any earlier RCT/randomisation/crossover wording is withdrawn. See the 2026-12-07 entry.
 - **Vallet**: Source column is literally named `nutrition`, creating a transmute() shadowing risk. Pre-computed as `nutrition_vallet` before the transmute call. Values: enteral=8, oral=29, parenterale=11, NA=2 patients. The `oral` category appears here (and nowhere else across the six studies).
 - **transmute() shadowing**: Artacho pre-computes `pn_flag` and `nutrition_artacho`; DAmico `reg` and `nutrition_damico`; Vallet `nutrition_vallet`. None of these names collide with source columns.
 
@@ -394,19 +394,19 @@ Cross-check from `invalid_binary_values` QA: no non-0/1 values in `anc_engraftme
 | Study | end_observation_day_rel_transplant | end_observation_reason | Source columns |
 |---|---|---|---|
 | Artacho | NA | NA | Not recorded |
-| DAmico | 100 (constant) | administrative | No per-patient follow-up; entire study censored at day +100 |
+| DAmico | 100 (constant) | SUPERSEDED 2026-12-07 — "death" for P6, "administrative" for the other 19 | No per-patient follow-up; entire study censored at day +100 (see 2026-12-07 entry) |
 | Fujimoto | NA | NA | Not recorded |
 | Ingham | `tte_death` if `death == 1`, else `censor` | `death` or `EOS` | `death`, `tte_death`, `censor` |
 | Liu2017 | `time_to_death` if `deceased == 1` and non-NA, else `right_censor_time` | `death` or `EOS` | `deceased`, `time_to_death`, `right_censor_time` |
-| Vallet | `min(lfu_day, eos_day, death_day)` computed from dates minus transplant date | `death`, `lost to follow up`, or `EOS` | `dat.lfu`, `dat.endstudy`, `dat.death`, `dat.hsct` |
+| Vallet | SUPERSEDED 2026-12-07 — now `min(lfu_day, death_day)`; `dat.endstudy` dropped from the pmin | `death`, `lost to follow up`, or `EOS` | `dat.lfu`, `dat.death`, `dat.hsct` (see 2026-12-07 entry) |
 
 ### Decisions taken along the way
 
 - **Ingham `censor`**: Values range 1561–2286 days (4–6 years post-transplant), confirming they are end-of-study administrative censoring dates, not death times. Six dead patients have `tte_death` values of 9–784 days with `censor` values all above 1500 days. One patient has both `death = NA` and `censor = NA`; both new columns are NA for that patient. Suffixed local `censor_day_num` to avoid transmute() shadowing the raw `censor` column.
 - **Liu `right_censor_time` vs `time_to_death`**: For 16 of 18 deceased patients these are equal. Patient NYYC95BI has `time_to_death = 345` and `right_censor_time = 365` (diff = +20 days). A `right_censor_time` later than the death day is logically impossible for an end-of-observation column; used `time_to_death = 345` (confirmed by Sophie). Patient CCHWVERY has `deceased = 1` but `time_to_death = NA`; `right_censor_time = 100` used, reason = `death`.
-- **Vallet `dat.endstudy`**: Not a single study-wide cutoff — 18 distinct patient-specific dates. 32/50 patients have NA `dat.endstudy`; all 32 are alive with `dat.lfu` present. Those patients get `dat.lfu` as end-observation day, reason = `EOS` (confirmed by Sophie). No patient has `dat.lfu < dat.endstudy`, so `lost to follow up` never fires in this cohort but the logic is preserved. One patient (002-2107-P-G) has `dat.endstudy = 2016-07-21 < dat.lfu = 2016-07-29`; end-observation = `eos_day = 723` (the minimum), reason = `EOS`.
+- **Vallet `dat.endstudy`**: SUPERSEDED 2026-12-07. 18 patients carry a `dat.endstudy`; for all 17 deaths it equals `dat.death` (and `dat.lfu`), so dropping it never changes a death row. The one alive patient with `dat.endstudy` (002-2107-P-G = PG216) now censors at `dat.lfu` (day 731, reason `EOS`), not at `dat.endstudy` (day 723). `dat.endstudy` is no longer used. See the 2026-12-07 entry.
 - **Vallet death day**: Pre-computed `death_day_vallet` outside `transmute()` to feed `pmin()` for `end_obs_day_vallet`. This duplicates the formula already used for `death_day_rel_transplant` inside `transmute()`, but avoids transmute() shadowing.
-- **`lost to follow up` never fires in Vallet data**: Confirmed by cross-tabulation (0 patients with `dat.lfu < dat.endstudy`). The vocabulary entry is retained in `end_obs_reason_levels` for correctness and for the QA validity check.
+- **`lost to follow up` never fires in Vallet data**: Confirmed by cross-tabulation (0 patients with `dat.lfu < dat.death` after the 2026-12-07 `dat.endstudy` drop). The vocabulary entry is retained in `end_obs_reason_levels` for schema stability.
 
 ### Verification
 
@@ -592,15 +592,15 @@ Ingham's 1 NA row is the single sample with no clinical metadata. Liu's 22 NAs a
 | Study | Rule | Source columns |
 |---|---|---|
 | Artacho2024 | SUPERSEDED 2026-12-07 — `Myelosuppression` is now mapped to `conditioning_intensity` (0 -> MAC, 60 patients / 98 samples; 1 -> RIC, 45 / 74) per Table S1 footnote (e) and Methods (Bacigalupo 2009). `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` remain NA (not recorded). See 2026-12-07 entry. | `Myelosuppression` |
-| DAmico2019 | `conditioning_intensity` = MAC for all 104 samples (data dictionary labels `Conditioning_regimen` as myeloablative for all; confirmed by drug classes present). `conditioning_regimen` from free-text `Conditioning_regimen`: strip/tokenise 6 distinct values. TBI extracted to `conditioning_tbi`. `conditioning_serotherapy` NA — no ATG in source. | `Conditioning_regimen` |
+| DAmico2019 | `conditioning_intensity` = MAC for all 104 samples (rationale SUPERSEDED 2026-12-07 — the paper does not label the regimens "myeloablative"; MAC is inferred from the drug combinations, with the PN group matched to the EN group on conditioning regimen. P7's Cy/Flu/TBI without dose is the weakest case). `conditioning_regimen` from free-text `Conditioning_regimen`: strip/tokenise 6 distinct values. TBI extracted to `conditioning_tbi`. `conditioning_serotherapy` NA — no ATG in source. See 2026-12-07 entry. | `Conditioning_regimen` |
 | Fujimoto2024 | `conditioning_intensity` direct 3-level mapping from `Conditioning_Intensity` (MAC/RIC/NMA). `conditioning_tbi` from `Conditioning_TBI` (yes/no). `conditioning_regimen` and `conditioning_serotherapy` not recorded → NA. | `Conditioning_Intensity`, `Conditioning_TBI` |
 | Ingham2019 | `conditioning_intensity` = MAC for all 96 documented patients (`Myeloabl` non-NA). `conditioning_regimen` assembled from drug-presence flags (binary or dose columns). `conditioning_tbi` from `TBI` column; 7 patients (28 samples) with TBI=NA but Irrad=0 recovered to TBI=0. `conditioning_serotherapy` from `X197ATGmm` (mouse ATG) or `X10Ab` (anti-CD10). The 1 row with `Myeloabl` NA is the blank extraction control ERR2666947 (sample_source = "control"; see 2026-12-07 entry); stays NA across all conditioning columns. | `Myeloabl`, `X233Bu`, `X270Cyclo`, `X284.2Fludarab`, `Total.dose.melphalan..mg.`, `Total.dose.VP16..mg.`, `Total.dose.thiotepa..mg.`, `TBI`, `Irrad`, `X197ATGmm`, `X10Ab` |
 | Liu2017 | `conditioning_intensity`: High → MAC, Intermediate → RIC, Low → NMA. `conditioning_regimen` from `chemotherapy_regimen`: strip parenthetical dose annotations, split on `/`, remove TBI and ATG tokens, map to canonical names, sort. `conditioning_tbi` and `conditioning_serotherapy` extracted from the same parsed regimen string. Donors NA on all four columns. | `conditioning_intensity`, `chemotherapy_regimen` |
-| Vallet2023 | `conditioning_intensity` from `conditioning` (myeloablative → MAC, non myeloablative → NMA; no RIC patients). `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` all NA — not recorded in source. | `conditioning` |
+| Vallet2023 | `conditioning_intensity` from `conditioning`: myeloablative -> MAC. SUPERSEDED 2026-12-07 — non myeloablative now -> RIC (assumption; was NMA), because the source and the parent ALLOZITHRO trial split only MAC vs non-MAC with no defined RIC category. `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` all NA — not recorded in source. See 2026-12-07 entry. | `conditioning` |
 
 ### Decisions taken along the way
 
-- **DAmico all MAC**: The data dictionary explicitly labels `Conditioning_regimen` as myeloablative for all 104 samples. Five samples have `EDX, FLUDARA, TBI`; Cy/Flu/TBI at ablative doses can be myeloablative but TBI dose is not in the source, so we accept the manuscript's label rather than inferring from the regimen. A QA table (`ingham_mac_tbi_dose_check`) was added to `build_qa()` to flag any Ingham MAC+TBI patients with sub-MAC TBI dose; 3 such rows exist (P23, P25, P27 with doses 400–450 cGy single-fraction) and are recorded here as an open question.
+- **DAmico all MAC**: SUPERSEDED 2026-12-07. The paper never labels the regimens "myeloablative"; the earlier "data dictionary explicitly labels Conditioning_regimen as myeloablative" rationale was false. MAC is now an inference from the drug combinations and from the PN-matched-to-EN design. See the 2026-12-07 entry and the open question about P7. The `ingham_mac_tbi_dose_check` QA table (noting P23, P25, P27 at sub-MAC TBI doses) is unaffected and still runs.
 - **Liu Low → NMA**: The paper's Table 1 labels this group "RIC (low)" parenthetically, but the regimens (Flu/TBI and Cy/ATG) are physiologically non-myeloablative. We map Low → NMA, overriding the parenthetical label.
 - **Liu donor rows**: donors are NA for all four conditioning columns because `conditioning_intensity`, `chemotherapy_regimen`, and all derived columns are patient-specific. `if_else(donor, NA, ...)` is used for TBI and serotherapy to avoid `!donor & str_detect(...)` returning `"0"` instead of NA for donor rows.
 - **Artacho Myelosuppression**: SUPERSEDED 2026-12-07. See 2026-12-07 entry — the column is now mapped to `conditioning_intensity` (0 -> MAC, 1 -> RIC) per Table S1 footnote (e) and the Methods conditioning intensity definition (Bacigalupo 2009). The earlier reading as a transplant-course toxicity is wrong.
@@ -987,3 +987,170 @@ transplant_date is -20/20/33 vs recorded sample_day_rel_transplant
   (Artacho: none, constant; Ingham: `sample_title`; Liu:
   `donor_or_patient`). Artacho `Myelosuppression` `harmonized_name`
   becomes `conditioning_intensity`, not `myelosuppression`.
+
+## 2026-12-07 — Artacho, DAmico, Vallet paper-audit corrections
+
+**Decision.** Three studies get value-changing corrections from the
+2026-12-03 paper audit and the 2026-12-04 follow-up calls with Sophie.
+Nutrition becomes "support during the transplant course" across the board,
+so pre-transplant samples get NA.
+
+1. **Artacho nutrition.** `Parenteral.Nutrition` No -> `oral` (was
+   `enteral`; nothing in the paper or Table S4 footnote c supports
+   enteral tube feeding, and "No" means "did not receive parenteral
+   nutrition"). Yes -> `parenteral`. Pre-transplant samples (`Timepoint
+   <= 0`, 104 of 172) get NA; post samples (days 11-17, 68 samples) keep
+   the mapped value.
+2. **DAmico nutrition.** Groups come from the Patient prefix: `E` ->
+   `enteral` (49 post samples), `P` -> `parenteral` (35 post samples),
+   per Methods 2.1's EN/PN group rule. PRE samples (identified by the
+   `PRE` label in HostID, not by `day <= 0`, 20 rows) get NA. This
+   replaces the EN/PN-token rule that labelled E10, P6 and P9 "mixed"
+   (13 samples) and dropped the paper's group assignment. "mixed" stays
+   in `nutrition_levels` but is now unused. The study is NOT randomised.
+3. **DAmico mucositis.** Unchanged: `/` (E2, 5 samples) and blank (E5,
+   5 samples) stay 0. Only the code comment changes — the earlier
+   "documents mucositis only as a graded adverse event" rationale is
+   dropped as unsupported; `/` is read as "none" (conventional) and
+   blank cells mean "none" elsewhere in Table S2.
+4. **DAmico P6 death day.** P6 is `Outcome_at_100 = "d"` with no death
+   day; assume (same rule as Liu CCHWVERY) the death occurred by day
+   100. `death_day_rel_transplant` = 100 for P6 (upper bound), NA for
+   the other 19 patients. `end_observation_reason` = "death" for P6
+   (was "administrative"); the other 19 still get "administrative" at
+   day 100.
+5. **DAmico conditioning_intensity.** Still MAC for all 20 patients;
+   only the rationale changes. The paper never labels the regimens
+   "myeloablative" (Table S2 header is just "Conditioning regimen"), so
+   the previous "manuscript asserts MAC" basis is false. New basis: the
+   EN group's regimens (Bu/TT/Flu, Bu/TT/Cy, Treo/TT/Flu) are
+   conventionally myeloablative, and the Methods state that PN patients
+   were matched to the EN group on conditioning regimen (among other
+   variables), so the same label applies to both. Weakest case: P7
+   (Cy/Flu/TBI, 5 samples) has no EN-group counterpart and no TBI dose;
+   MAC is an inference.
+6. **Vallet conditioning_intensity.** `non myeloablative` -> `RIC`
+   (assumption; was `NMA`). Vallet 2023 and the parent ALLOZITHRO trial
+   split only MAC vs non-MAC with no defined RIC category; the second
+   level is "everything not MAC". For a 2014-15 adult cohort (median
+   age 55) most patients are more likely RIC than true NMA; RIC and NMA
+   are likely to be combined into non-MAC at analysis. 35 patients /
+   88 samples.
+7. **Vallet end of observation.** `dat.endstudy` is dropped from the
+   `pmin`. For all 17 deaths, `dat.endstudy` equals `dat.death` (and
+   `dat.lfu`), so dropping it never changes a death row. The one
+   survivor with `dat.endstudy` (PG216 = 002-2107-P-G) is now censored
+   at `dat.lfu` (day 731, "EOS") rather than at `dat.endstudy` (day
+   723). All other survivors stay "EOS" at `dat.lfu`.
+8. **Vallet nutrition.** Pre-transplant samples (`j.hsct < 0`, 21
+   samples) get NA. 19 of those currently carry a value and lose it;
+   the other 2 were already NA.
+
+### Per-study rules
+
+| Study | Variable | Rule | Source columns |
+|---|---|---|---|
+| Artacho | nutrition | POST (day > 0): Yes -> parenteral, No -> oral. PRE (day <= 0): NA. | `Parenteral.Nutrition`, `Timepoint` |
+| DAmico | nutrition | POST: Patient prefix E -> enteral, P -> parenteral. PRE (HostID contains "PRE"): NA. | `Patient`, `HostID` |
+| DAmico | mucositis | `I/II/III` -> 1; `/` (E2 only) -> 0; blank (E5 only) -> 0. | `Mucositis_grade` |
+| DAmico | conditioning_intensity | MAC for all 20 patients (inferred from drug combinations and the PN-matches-EN design). | `Conditioning_regimen` (regimen only; label itself is an inference) |
+| DAmico | death_day_rel_transplant | 100 for P6 (upper bound, assumption); NA for the other 19 patients. | `Outcome_at_100` |
+| DAmico | end_observation | "death" at day 100 for P6; "administrative" at day 100 for the other 19. | `Outcome_at_100` |
+| Vallet | conditioning_intensity | myeloablative -> MAC (15/30); non myeloablative -> RIC (35/88, assumption). | `conditioning` |
+| Vallet | end_observation | `pmin(dat.lfu, dat.death)` relative to `dat.hsct`; "death" if `dat.death` non-NA, else "EOS". | `dat.lfu`, `dat.death`, `dat.hsct` |
+| Vallet | nutrition | POST (j.hsct >= 0): source `nutrition` through `harmonize_nutrition()`. PRE (j.hsct < 0): NA. | `nutrition`, `j.hsct` |
+
+### Assumptions logged
+
+- **DAmico MAC inference for P7.** Cy/Flu/TBI with no TBI dose is the
+  weakest case; the regimen is not conventionally MAC on its own. The
+  label is kept per the PN-matched-to-EN design logic but flagged.
+- **DAmico P6 death day = 100.** Upper bound; the source records no
+  death day. Same convention as Liu CCHWVERY.
+- **Vallet "non myeloablative" -> RIC.** The source distinguishes only
+  MAC vs non-MAC; true NMA regimens may be included in the 35-patient
+  group. Downstream analysis is expected to combine RIC and NMA into
+  non-MAC rather than relying on this split.
+
+### Decisions taken along the way
+
+- **Artacho PRE/POST cutoff.** POST is defined as `Timepoint > 0` (day
+  > 0). Artacho's day 0 samples are pre-transplant (before graft
+  infusion), consistent with the CLAUDE.md bullet treating "Artacho's
+  pre samples, which include day 0" as pre-transplant.
+- **DAmico PRE identification by HostID, not day.** After the Figure 1
+  correction P7's PRE sample reads as day 0, so a day-based mask would
+  misclassify it. `HostID` contains the literal "PRE" tag for every
+  pre-transplant sample and nothing else.
+- **DAmico "mixed" retained in the schema.** No study now emits it, but
+  the level is kept in `nutrition_levels` so the schema is stable and
+  round 2 cohorts can emit it if their source supports a true mixed
+  encoding.
+- **Vallet dat.endstudy drop.** Only one row changes (PG216). The
+  "lost to follow up" branch was already unreachable in Vallet; it is
+  retained in `end_obs_reason_levels` for schema stability.
+- **DAmico 5-sample bin changes locked in a test.** E6 / P8 / P4 day -5,
+  P6 day -7, P7 day 0; the corrected days are in the TSV and the test
+  pins the resulting `timepoint` assignment so a future regression in
+  `harmonize_timepoint()` would be caught.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the six real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 258 checks** (242 before; 16 new / rewritten covering
+nutrition by study x pre/post, DAmico E10/P6/P9 group assignment, P6
+death and end of observation, the 5 DAmico bin changes, Vallet
+conditioning_intensity counts, and Vallet PG216 end of observation).
+
+Observed:
+
+```
+Artacho nutrition (post, Timepoint > 0): 51 oral + 17 parenteral = 68
+Artacho nutrition (pre, Timepoint <= 0): 104 NA
+DAmico nutrition (post, HostID !~ PRE): 49 enteral + 35 parenteral = 84
+DAmico nutrition (pre, HostID ~ PRE): 20 NA
+DAmico death events: 5 (all P6); death_day_rel_transplant = 100 (P6), NA elsewhere
+DAmico end_observation: P6 "death" at 100; other 19 patients
+  "administrative" at 100
+Vallet conditioning_intensity: MAC 30 (15 patients) / RIC 88 (35 patients);
+  no NMA emitted
+Vallet nutrition (j.hsct < 0): 21 NA (19 changed, 2 already NA)
+Vallet PG216 end_observation: EOS at day 731 (was EOS at day 723)
+```
+
+**Workbook edits still owed.**
+
+- `Canonical_Schema`, `nutrition`: definition becomes "nutritional
+  support during the transplant course; NA for pre-transplant samples".
+  Value set unchanged (mixed retained for schema stability; mark as
+  unused in the comment column).
+- `Value_Map`, Artacho `Parenteral.Nutrition`: Yes -> parenteral,
+  No -> oral (was enteral); note the POST-only window. DAmico: replace
+  the `Nutritional_Regimen` token rules with "`Patient` prefix E ->
+  enteral, P -> parenteral; PRE samples (HostID ~ PRE) NA"; also mark
+  the `mixed` rows as retired. Vallet: add the `j.hsct < 0 -> NA` mask
+  to the existing rows.
+- `Value_Map`, Vallet `conditioning`: `non myeloablative` -> RIC (was
+  NMA); add the "assumption; non-MAC category, not a declared RIC
+  group" caveat.
+- `Harmonization_Summary`:
+  - Artacho: rewrite the nutrition rule with the Yes/No -> parenteral/oral
+    mapping, the pre-transplant NA rule, and the "course-level exposure"
+    framing; remove any wording that implies enteral feeding.
+  - DAmico: rewrite the nutrition rule to cite Methods 2.1's EN/PN
+    group rule and the Patient-prefix encoding; remove any RCT /
+    randomisation / crossover wording. Rewrite the conditioning_intensity
+    rule as an inference, not a manuscript assertion. Add P6's death and
+    end-observation rule (day 100, "death"; the other 19 stay
+    "administrative" at 100). Note that end-of-observation is clinical,
+    not sampling (P8 has a sample at day 120).
+  - Vallet: rewrite the conditioning_intensity rule to flag the
+    non-MAC -> RIC mapping as an assumption; drop "no RIC patients
+    present". Rewrite the end-of-observation rule as `pmin(dat.lfu,
+    dat.death)`; note PG216's day 731 censoring and that `dat.endstudy`
+    is not used. Add the nutrition pre-transplant NA rule.
+- Per-study sheets (`Artacho`, `DAmico`, `Vallet`): update
+  `harmonized_name` / `harmonized_values` for the columns above; mark
+  the DAmico `Nutritional_Regimen` row as no longer harmonized
+  (superseded by the Patient prefix rule).

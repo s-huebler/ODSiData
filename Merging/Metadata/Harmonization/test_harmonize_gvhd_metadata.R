@@ -386,6 +386,22 @@ if (!all(file.exists(full))) {
           identical(dm$agvhd == "1", any_organ)
         })
 
+  # --- DAmico: 5 PRE samples that move bins after the 2026-12-04 Figure 1 --
+  # correction. E6, P8, P4, P6: pre-conditioning -> conditioning; P7:
+  # conditioning -> transplant. The corrected days are in the TSV; this test
+  # pins the resulting bin so a future regression in harmonize_timepoint()
+  # would be caught.
+  check("DAmico 5-sample timepoint bins after Figure 1 correction",
+        {
+          exp <- c(SRR10572462 = "conditioning",   # BE6PRE, day -5
+                   SRR10572436 = "conditioning",   # BP8PRE, day -5
+                   SRR10572405 = "conditioning",   # BP4PRE, day -5
+                   SRR10572452 = "conditioning",   # BP6PRE, day -7
+                   SRR10572447 = "transplant")     # BP7PRE, day 0
+          obs <- dm$timepoint[match(names(exp), dm$`sample-id`)]
+          identical(unname(obs), unname(exp))
+        })
+
   # --- Artacho: organ stages, no onset days anywhere ------------------------
   am <- md[md$study == study_labels[["artacho"]], ]
   check("Artacho leaves every acute GVHD onset day NA",
@@ -582,44 +598,101 @@ if (!all(file.exists(full))) {
   check("harmonize_nutrition maps values to canonical vocabulary",
         all(na.omit(md$nutrition) %in% nutrition_levels))
 
-  # Artacho: Parenteral.Nutrition Yes→parenteral, No→enteral, no NAs.
-  check("Artacho Yes parenteral.nutrition maps to parenteral",
-        all(am$nutrition[raw$artacho$Parenteral.Nutrition == "Yes"] == "parenteral"))
-  check("Artacho No parenteral.nutrition maps to enteral",
-        all(am$nutrition[raw$artacho$Parenteral.Nutrition == "No"] == "enteral"))
-  check("Artacho nutrition has no NAs",
-        sum(is.na(am$nutrition)) == 0)
+  # Nutrition is a course-level exposure (decided 2026-12-03). Pre-transplant
+  # samples get NA for every study.
 
-  # DAmico: EN-only→enteral, PN-only→parenteral, both→mixed.
-  check("DAmico EN-only regimen maps to enteral",
+  # Artacho: Yes -> parenteral, No -> oral in POST samples only (Timepoint>0);
+  # pre samples (Timepoint<=0, 104 of 172) are NA.
+  check("Artacho POST Yes -> parenteral",
         {
-          en_only <- grepl("EN", raw$damico$Nutritional_Regimen) &
-            !grepl("PN", raw$damico$Nutritional_Regimen)
-          all(dm$nutrition[en_only] == "enteral")
+          post <- raw$artacho$Timepoint > 0
+          all(am$nutrition[post & raw$artacho$Parenteral.Nutrition == "Yes"] ==
+                "parenteral")
         })
-  check("DAmico PN-only regimen maps to parenteral",
+  check("Artacho POST No -> oral (not enteral)",
         {
-          pn_only <- grepl("PN", raw$damico$Nutritional_Regimen) &
-            !grepl("EN", raw$damico$Nutritional_Regimen)
-          all(dm$nutrition[pn_only] == "parenteral")
+          post <- raw$artacho$Timepoint > 0
+          all(am$nutrition[post & raw$artacho$Parenteral.Nutrition == "No"] ==
+                "oral")
         })
-  check("DAmico EN+PN regimen maps to mixed",
+  check("Artacho PRE samples have nutrition NA (104 of 172)",
         {
-          both <- grepl("EN", raw$damico$Nutritional_Regimen) &
-            grepl("PN", raw$damico$Nutritional_Regimen)
-          all(dm$nutrition[both] == "mixed")
+          pre <- raw$artacho$Timepoint <= 0
+          all(is.na(am$nutrition[pre])) && sum(pre) == 104L
         })
+  check("Artacho POST sample count is 68, all non-NA nutrition",
+        {
+          post <- raw$artacho$Timepoint > 0
+          sum(post) == 68L && all(!is.na(am$nutrition[post]))
+        })
+  check("Artacho never emits 'enteral' after the 2026-12-03 fix",
+        !any(am$nutrition == "enteral", na.rm = TRUE))
 
-  # Vallet: parenterale→parenteral, enteral→enteral, oral→oral; 2 patient NAs.
-  check("Vallet parenterale maps to parenteral",
-        all(vm$nutrition[raw$vallet$nutrition == "parenterale"] == "parenteral",
-            na.rm = TRUE))
-  check("Vallet enteral maps to enteral",
-        all(vm$nutrition[raw$vallet$nutrition == "enteral"] == "enteral",
-            na.rm = TRUE))
-  check("Vallet oral maps to oral",
-        all(vm$nutrition[raw$vallet$nutrition == "oral"] == "oral",
-            na.rm = TRUE))
+  # DAmico: group from Patient prefix (E -> enteral, P -> parenteral), PRE
+  # samples (HostID contains "PRE") get NA. E10 mixed-regimen patient is
+  # enteral (EN group); P6 and P9 are parenteral (PN group).
+  check("DAmico PRE samples (HostID PRE, 20 rows) have nutrition NA",
+        {
+          pre <- grepl("PRE", raw$damico$HostID)
+          all(is.na(dm$nutrition[pre])) && sum(pre) == 20L
+        })
+  check("DAmico POST E patients -> enteral",
+        {
+          post <- !grepl("PRE", raw$damico$HostID)
+          e <- substr(raw$damico$Patient, 1, 1) == "E"
+          all(dm$nutrition[post & e] == "enteral")
+        })
+  check("DAmico POST P patients -> parenteral",
+        {
+          post <- !grepl("PRE", raw$damico$HostID)
+          p <- substr(raw$damico$Patient, 1, 1) == "P"
+          all(dm$nutrition[post & p] == "parenteral")
+        })
+  check("DAmico E10 POST samples -> enteral (was mixed)",
+        {
+          rows <- raw$damico$Patient == "E10" & !grepl("PRE", raw$damico$HostID)
+          all(dm$nutrition[rows] == "enteral")
+        })
+  check("DAmico P6 POST samples -> parenteral (was mixed)",
+        {
+          rows <- raw$damico$Patient == "P6" & !grepl("PRE", raw$damico$HostID)
+          all(dm$nutrition[rows] == "parenteral")
+        })
+  check("DAmico P9 POST samples -> parenteral (was mixed)",
+        {
+          rows <- raw$damico$Patient == "P9" & !grepl("PRE", raw$damico$HostID)
+          all(dm$nutrition[rows] == "parenteral")
+        })
+  check("DAmico never emits 'mixed' after the 2026-12-04 group rule",
+        !any(dm$nutrition == "mixed", na.rm = TRUE))
+
+  # Vallet: parenterale -> parenteral, enteral -> enteral, oral -> oral;
+  # j.hsct < 0 samples (21) get NA regardless of source value.
+  check("Vallet POST parenterale -> parenteral",
+        {
+          post <- raw$vallet$j.hsct >= 0
+          all(vm$nutrition[post & raw$vallet$nutrition == "parenterale"] ==
+                "parenteral", na.rm = TRUE)
+        })
+  check("Vallet POST enteral -> enteral",
+        {
+          post <- raw$vallet$j.hsct >= 0
+          all(vm$nutrition[post & raw$vallet$nutrition == "enteral"] ==
+                "enteral", na.rm = TRUE)
+        })
+  check("Vallet POST oral -> oral",
+        {
+          post <- raw$vallet$j.hsct >= 0
+          all(vm$nutrition[post & raw$vallet$nutrition == "oral"] ==
+                "oral", na.rm = TRUE)
+        })
+  check("Vallet pre-transplant samples (j.hsct<0, 21 rows) have nutrition NA",
+        {
+          pre <- raw$vallet$j.hsct < 0
+          all(is.na(vm$nutrition[pre])) && sum(pre) == 21L
+        })
+  check("Vallet NA nutrition rows stay NA",
+        all(is.na(vm$nutrition[is.na(raw$vallet$nutrition)])))
   check("Vallet NA nutrition rows stay NA",
         all(is.na(vm$nutrition[is.na(raw$vallet$nutrition)])))
 
@@ -741,13 +814,34 @@ if (!all(file.exists(full))) {
   if (nrow(qa$noncanonical_end_reason_values) > 0)
     print(as.data.frame(qa$noncanonical_end_reason_values))
 
-  # --- DAmico: hardcoded day 100, reason administrative --------------------
+  # --- DAmico: day 100 for all; P6 (the one death) gets reason "death", -----
+  # the other 19 stay "administrative". death_day_rel_transplant = 100 for P6
+  # (upper bound), NA for the rest.
   check("DAmico end_observation_day is 100 for all samples",
         all(dm$end_observation_day_rel_transplant == "100", na.rm = TRUE) &&
           sum(is.na(dm$end_observation_day_rel_transplant)) == 0)
-  check("DAmico end_observation_reason is administrative for all samples",
-        all(dm$end_observation_reason == "administrative", na.rm = TRUE) &&
-          sum(is.na(dm$end_observation_reason)) == 0)
+  check("DAmico P6 end_observation_reason is 'death'",
+        {
+          p6 <- raw$damico$Patient == "P6"
+          all(dm$end_observation_reason[p6] == "death")
+        })
+  check("DAmico non-P6 samples have end_observation_reason == 'administrative'",
+        {
+          not_p6 <- raw$damico$Patient != "P6"
+          all(dm$end_observation_reason[not_p6] == "administrative")
+        })
+  check("DAmico P6 death_day_rel_transplant == 100 (upper bound)",
+        {
+          p6 <- raw$damico$Patient == "P6"
+          all(dm$death_day_rel_transplant[p6] == "100")
+        })
+  check("DAmico non-P6 death_day_rel_transplant is NA",
+        {
+          not_p6 <- raw$damico$Patient != "P6"
+          all(is.na(dm$death_day_rel_transplant[not_p6]))
+        })
+  check("DAmico death event count: 5 (P6 only)",
+        sum(dm$death == "1", na.rm = TRUE) == 5L)
 
   # --- Ingham: death patients use tte_death; alive patients use censor ------
   src_ingham <- raw$ingham[!duplicated(raw$ingham$patient), ]
@@ -833,6 +927,22 @@ if (!all(file.exists(full))) {
         !any(vm$end_observation_reason == "lost to follow up", na.rm = TRUE))
   check("Vallet end_observation_day is non-NA for all patients",
         all(!is.na(vm$end_observation_day_rel_transplant)))
+  # PG216 (002-2107-P-G): the one alive patient with dat.endstudy populated.
+  # Under the 2026-12-04 rule, dat.endstudy is dropped from the pmin, so PG216
+  # is censored at dat.lfu (day 731, "EOS"), not at dat.endstudy (day 723).
+  check("Vallet PG216 end_observation = EOS at day 731 (dat.endstudy dropped)",
+        {
+          pg <- raw$vallet$allozithro_id == "002-2107-P-G"
+          all(vm$end_observation_reason[pg] == "EOS") &&
+            all(vm$end_observation_day_rel_transplant[pg] == "731")
+        })
+  # dat.endstudy was previously included in the pmin; confirm that dropping it
+  # changes PG216 only (every other dat.endstudy row equals dat.death).
+  check("Vallet survivors (no dat.death) all have reason 'EOS'",
+        {
+          alive <- is.na(raw$vallet$dat.death)
+          all(vm$end_observation_reason[alive] == "EOS")
+        })
 
   # --- Artacho / Fujimoto: not recorded → both columns NA ------------------
   check("Artacho end_observation columns are all NA",
@@ -1014,14 +1124,20 @@ if (!all(file.exists(full))) {
                  conditioning_regimen, name = "n_samples")), row.names = FALSE)
 
   # --- Vallet -----------------------------------------------------------------
-  check("Vallet myeloablative → MAC",
-        all(vm$conditioning_intensity[
-              tolower(raw$vallet$conditioning) == "myeloablative"
-            ] == "MAC"))
-  check("Vallet non myeloablative → NMA",
-        all(vm$conditioning_intensity[
-              tolower(raw$vallet$conditioning) == "non myeloablative"
-            ] == "NMA"))
+  check("Vallet myeloablative -> MAC (15 patients / 30 samples)",
+        {
+          mac_rows <- tolower(raw$vallet$conditioning) == "myeloablative"
+          all(vm$conditioning_intensity[mac_rows] == "MAC") &&
+            sum(mac_rows) == 30L
+        })
+  check("Vallet non myeloablative -> RIC (35 patients / 88 samples; assumption, was NMA)",
+        {
+          ric_rows <- tolower(raw$vallet$conditioning) == "non myeloablative"
+          all(vm$conditioning_intensity[ric_rows] == "RIC") &&
+            sum(ric_rows) == 88L
+        })
+  check("Vallet emits no NMA (the 'non myeloablative' assumption reclassified it)",
+        !any(vm$conditioning_intensity == "NMA", na.rm = TRUE))
   check("Vallet conditioning_intensity has no NAs",
         sum(is.na(vm$conditioning_intensity)) == 0)
 
