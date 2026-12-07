@@ -391,7 +391,8 @@ and log each one in the decision log.
   neoplasm" grouping value, no German-to-category mapping): use the
   `disease_labels` rows instead.
 
-- **Artacho `Myelosuppression` is conditioning intensity.** Table S1 footnote
+- **Artacho `Myelosuppression` is conditioning intensity (DONE 2026-12-07 in
+  the harmonizer).** Table S1 footnote
   (e) "0 = complete; 1 = reduced"; a second footnote calls the groups
   "reduced" vs "intense myelosuppression treatment"; Methods list
   "conditioning intensity, either reduced or complete" (citing Bacigalupo
@@ -470,7 +471,8 @@ and log each one in the decision log.
   says P24 developed chronic GvHD on day +187 (P24 is 0 in the source). The
   source flag is therefore unreliable; Ingham contributes no cGVHD
   information. Replace the log bullet "Ingham cGVHD is a real all-negative".
-- **Ingham ERR2666947 is the blank extraction control.** `sample_title`
+- **Ingham ERR2666947 is the blank extraction control (DONE 2026-12-07 in
+  the harmonizer; workbook still owed).** `sample_title`
   `negative_control`, no patient; Methods: "DNA from fecal samples and a blank
   control were isolated". Decided with Sophie: keep it, with a NEW
   `sample_source` level `"control"` (levels now `patient`, `donor`,
@@ -581,9 +583,13 @@ and log each one in the decision log.
   feature table after QIIME2. Still owed for the harmonizer chat: the
   decision-log text fixes listed in each findings file, and the
   `data_dictionaries_harmonized.xlsx` batch at C5.
-- **New QA check, all studies:** `sample_date` - `transplant_date` must equal
+- **New QA check, all studies (DONE 2026-12-07 in the harmonizer).**
+  `sample_date` - `transplant_date` must equal
   `sample_day_rel_transplant` wherever all three exist; expected non-empty
-  rows today: Ingham P24 (3 samples, 1 day).
+  rows today: Ingham P24 (3 samples, 1 day). Implemented as
+  `sample_date_mismatches` in `build_qa()`; contains exactly the three P24
+  rows (ERR2666922/23/24), diff_days vs recorded sample_day_rel_transplant
+  -20/-19, 20/21, 33/34.
 
 ---
 

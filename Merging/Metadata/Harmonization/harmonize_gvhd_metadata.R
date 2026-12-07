@@ -36,6 +36,11 @@ target_cols <- c(
   "sample-id",
   "study",
   "person",
+  # sample_source distinguishes patient stool from donor stool and from
+  # extraction controls. "donor" rows carry a donor-only person ID and have
+  # recipient covariates/outcomes NA (Liu, OrbergMO, Spindelboek precedent).
+  # "control" is used only for the Ingham blank extraction control (ERR2666947).
+  "sample_source",
   "timepoint",
   "sex",
   "age",
@@ -96,7 +101,6 @@ target_cols <- c(
   "end_observation_day_rel_transplant",
   # Secondary post-transplant complications. Binary event flags, no
   # time-to-event columns. Heavy NA expected — most are single-study.
-  "myelosuppression",
   "mucositis",
   "bloodstream_infection",
   "bronchiolitis_obliterans"
@@ -108,8 +112,20 @@ binary_outcome_cols <- c(
   "agvhd", "gut_gvhd", "skin_gvhd", "liver_gvhd", "cgvhd",
   "anc_engraftment", "platelet_engraftment",
   "death", "relapse",
-  "myelosuppression", "mucositis", "bloodstream_infection", "bronchiolitis_obliterans"
+  "mucositis", "bloodstream_infection", "bronchiolitis_obliterans"
 )
+
+# -----------------------------------------------------------------------------
+# sample_source
+#
+# Distinguishes patient stool from donor stool and from extraction controls.
+# A "donor" row carries a donor-only person ID and has every recipient-level
+# covariate and outcome left NA (Liu precedent, re-used for OrbergMO and
+# Spindelboek donor rows in round 2). A "control" row has person NA and every
+# clinical column NA; today this covers only Ingham's blank extraction control
+# ERR2666947.
+# -----------------------------------------------------------------------------
+sample_source_levels <- c("patient", "donor", "control")
 
 # Study labels are the capitalized author surname with no year, matching the
 # keys in Functions/study_colors.R. Liu carried a "Liu2017" suffix until
@@ -480,7 +496,13 @@ harmonize_disease <- function(key, study, donor = FALSE) {
 conditioning_intensity_levels <- c("MAC", "RIC", "NMA")
 
 # Canonical vocabularies for the two GVHD prophylaxis columns.
-gvhd_prophylaxis_levels <- c("cni-mtx", "cni-mmf", "cni-steroid", "cni-alone", "other")
+# cni-mmf-ptcy covers post-transplant cyclophosphamide + CNI + MMF (PTCy
+# regimens). Used only by round 2 studies (Jarosch, Spindelboek patient E
+# second HSCT); no round 1 study emits it, but the level is registered here
+# so cross-study QA tables accept it once round 2 is wired in.
+gvhd_prophylaxis_levels <- c(
+  "cni-mtx", "cni-mmf", "cni-mmf-ptcy", "cni-steroid", "cni-alone", "other"
+)
 gvhd_prophylaxis_cni_levels <- c("cyclosporine", "tacrolimus")
 
 # -----------------------------------------------------------------------------
@@ -601,16 +623,24 @@ harmonize_artacho <- function(df, person_crosswalk) {
   gut_stage <- as_num(df[["gut_gvhd_grade"]])
   skin_stage <- as_num(df[["skin_gvhd_grade"]])
   liver_stage <- as_num(df[["liver_GVHD_grade"]])
-  # Conditioning: no conditioning regimen, intensity or TBI column in the source.
-  # All four conditioning_* columns stay NA via to_schema().
-  # NOTE: Myelosuppression (0/98, 1/74) is a toxicity outcome observed during
-  # the transplant course — it is NOT a description of the preparative regimen.
-  # Myelosuppression can follow MAC, RIC or NMA conditioning. Do not map it to
-  # any conditioning column; it is mapped to the myelosuppression outcome below.
+  # Conditioning intensity comes from Myelosuppression (0/98 samples,
+  # 1/74 samples; 60 and 45 patients): Table S1 footnote (e) decodes the
+  # column as "0 = complete; 1 = reduced", a second footnote calls the groups
+  # "intense" vs "reduced" myelosuppression treatment, and Methods list
+  # "conditioning intensity, either reduced or complete" (citing Bacigalupo
+  # 2009). 0 -> MAC, 1 -> RIC. Caveat: "reduced" per Bacigalupo may include
+  # NMA, which the source does not separate. Conditioning_regimen, TBI and
+  # serotherapy are not recorded in the source and stay NA via to_schema().
+  myelo_src <- as.integer(df[["Myelosuppression"]])
+  intensity_artacho <- case_when(
+    is.na(myelo_src) ~ NA_character_,
+    myelo_src == 0L  ~ "MAC",
+    myelo_src == 1L  ~ "RIC",
+    TRUE             ~ NA_character_
+  )
 
-  # Secondary outcomes: Myelosuppression 0/1 and Mucositis Yes/No.
+  # Secondary outcomes: only Mucositis (Yes/No).
   # bloodstream_infection and bronchiolitis_obliterans not recorded → NA.
-  myelo_artacho <- harmonize_binary(as.integer(df[["Myelosuppression"]]) == 1L)
   mucositis_artacho <- harmonize_binary(
     str_to_lower(clean_chr(df[["Mucositis"]])) == "yes"
   )
@@ -640,6 +670,7 @@ harmonize_artacho <- function(df, person_crosswalk) {
       `sample-id` = as.character(.data[["sample-id"]]),
       study = study_labels[["artacho"]],
       person = lookup_person(.data[["Patient"]], person_crosswalk, study_labels[["artacho"]]),
+      sample_source = "patient",
       # Timepoint is an exact day relative to transplant, so the shared rule
       # applies. Timepoint_Class (pre/post) is not used: the numeric day is
       # more precise and splits 'post' into pre-engraftment and engraftment.
@@ -652,6 +683,7 @@ harmonize_artacho <- function(df, person_crosswalk) {
       transplant_date = transplant_date,
       sample_date = transplant_date + as.integer(sample_day),
       sample_day_rel_transplant = sample_day,
+      conditioning_intensity = intensity_artacho,
       agvhd = harmonize_binary(overall_grade > 0),
       agvhd_grade = overall_grade,
       gut_gvhd = harmonize_binary(gut_stage > 0),
@@ -660,7 +692,6 @@ harmonize_artacho <- function(df, person_crosswalk) {
       skin_gvhd_stage = skin_stage,
       liver_gvhd = harmonize_binary(liver_stage > 0),
       liver_gvhd_stage = liver_stage,
-      myelosuppression = myelo_artacho,
       mucositis = mucositis_artacho
     ) %>%
     to_schema()
@@ -761,6 +792,7 @@ harmonize_damico <- function(df, person_crosswalk) {
       `sample-id` = as.character(.data[["sample-id"]]),
       study = study_labels[["damico"]],
       person = lookup_person(.data[["Patient"]], person_crosswalk, study_labels[["damico"]]),
+      sample_source = "patient",
       # Timepoint is days relative to transplant; shared rule applies.
       timepoint = harmonize_timepoint(sample_day),
       sex = harmonize_sex(.data[["Sex"]]),
@@ -880,6 +912,7 @@ harmonize_fujimoto <- function(df, person_crosswalk) {
       `sample-id` = as.character(.data[["sample-id"]]),
       study = study_labels[["fujimoto"]],
       person = lookup_person(.data[["Patient"]], person_crosswalk, study_labels[["fujimoto"]]),
+      sample_source = "patient",
       timepoint = sample_timepoint,
       sex = harmonize_sex(.data[["Sex"]]),
       age = as_num(.data[["Age"]]),
@@ -909,6 +942,13 @@ harmonize_fujimoto <- function(df, person_crosswalk) {
 
 harmonize_ingham <- function(df, person_crosswalk) {
   df <- ensure_sample_id(df)
+  # ERR2666947 is the blank extraction control (sample_title "negative_control";
+  # Methods: "DNA from fecal samples and a blank control were isolated"). It is
+  # kept in the harmonized metadata so it can be filtered out or used for
+  # decontamination; sample_source = "control", person NA, and every clinical
+  # column stays NA. Every other row is sample_source = "patient".
+  is_control <- str_to_lower(clean_chr(df[["sample_title"]])) == "negative_control"
+  sample_source_ingham <- if_else(is_control, "control", "patient")
   death_event <- as_num(df[["death"]])
   relapse_event <- as_num(df[["relapse"]])
   death_code <- clean_chr(df[["cause_of_death"]])
@@ -937,7 +977,8 @@ harmonize_ingham <- function(df, person_crosswalk) {
   # Ingham, so anc_engraftment_day_rel_transplant stays NA via to_schema().
   engraftment_num <- as_num(df[["Engraphment"]])
   # Conditioning. Myeloabl is constant 1 for all 96 documented rows → MAC.
-  # The one metadata-less row (Myeloabl = NA) stays NA.
+  # The one row with Myeloabl = NA is ERR2666947, the blank extraction control
+  # (sample_title = "negative_control"), so clinical columns stay NA.
   intensity_ingham <- if_else(!is.na(df[["Myeloabl"]]), "MAC", NA_character_)
 
   # Drug-presence flags for conditioning_regimen assembly.
@@ -953,7 +994,8 @@ harmonize_ingham <- function(df, person_crosswalk) {
                as.numeric(df[["Total.dose.VP16..mg."]]) > 0
   ig_thio <- !is.na(df[["Total.dose.thiotepa..mg."]]) &
                as.numeric(df[["Total.dose.thiotepa..mg."]]) > 0
-  # Metadata-less row: all indicators are FALSE → empty token set → NA.
+  # Blank extraction control row (ERR2666947): all indicators are FALSE → empty
+  # token set → NA.
   ig_regimen <- mapply(function(b, c, f, m, v, t) {
     tokens <- c(if (b) "bu", if (c) "cy", if (f) "flu",
                 if (m) "mel", if (v) "vp16", if (t) "thio")
@@ -973,7 +1015,7 @@ harmonize_ingham <- function(df, person_crosswalk) {
   )
 
   # Serotherapy: ATG (X197ATGmm) or antibody-based agent (X10Ab).
-  # The metadata-less row has both NA → serotherapy NA.
+  # The blank control row (ERR2666947) has both NA → serotherapy NA.
   sero_ingham <- case_when(
     is.na(df[["X197ATGmm"]]) & is.na(df[["X10Ab"]]) ~ NA,
     df[["X197ATGmm"]] == 1 | df[["X10Ab"]] == 1     ~ TRUE,
@@ -1015,6 +1057,7 @@ harmonize_ingham <- function(df, person_crosswalk) {
       `sample-id` = as.character(.data[["sample-id"]]),
       study = study_labels[["ingham"]],
       person = lookup_person(.data[["patient"]], person_crosswalk, study_labels[["ingham"]]),
+      sample_source = sample_source_ingham,
       # Source 'timepoint' is days relative to transplant; shared rule applies.
       timepoint = harmonize_timepoint(sample_day),
       sex = harmonize_sex(.data[["sex"]]),
@@ -1323,6 +1366,8 @@ harmonize_liu <- function(df, person_crosswalk) {
       `sample-id` = as.character(.data[["sample-id"]]),
       study = study_labels[["liu"]],
       person = lookup_person(.data[["host_subject_id"]], person_crosswalk, study_labels[["liu"]]),
+      # sample_source from donor_or_patient (22 donor rows, 57 patient rows).
+      sample_source = if_else(donor, "donor", "patient"),
       # Study-specific override: Liu2017 sampled every subject once, before the
       # start of conditioning, and supplies no sample day or sample date. Every
       # row is therefore pre-conditioning by design rather than by day rule.
@@ -1527,6 +1572,7 @@ harmonize_vallet <- function(df, person_crosswalk) {
       `sample-id` = as.character(.data[["sample-id"]]),
       study = study_labels[["vallet"]],
       person = lookup_person(.data[["allozithro_id"]], person_crosswalk, study_labels[["vallet"]]),
+      sample_source = "patient",
       timepoint = sample_timepoint,
       sex = harmonize_sex(.data[["gender"]]),
       age = as_num(.data[["age"]]),
@@ -1607,7 +1653,7 @@ build_qa <- function(metadata, raw = list()) {
     "death", "death_date", "cause_of_death", "death_day_rel_transplant",
     "relapse", "relapse_day_rel_transplant",
     "end_observation_reason", "end_observation_day_rel_transplant",
-    "myelosuppression", "mucositis", "bloodstream_infection", "bronchiolitis_obliterans"
+    "mucositis", "bloodstream_infection", "bronchiolitis_obliterans"
   )
 
   person_conflicts <- map_dfr(person_level_fields, function(field) {
@@ -1740,6 +1786,38 @@ build_qa <- function(metadata, raw = list()) {
     filter(!is.na(transplant_type), !transplant_type %in% transplant_type_levels) %>%
     arrange(study, transplant_type)
 
+  # sample_source validity: any value outside the canonical vocabulary, and the
+  # NA count. Empty-when-correct.
+  noncanonical_sample_source_values <- metadata %>%
+    distinct(study, sample_source) %>%
+    filter(is.na(sample_source) | !sample_source %in% sample_source_levels) %>%
+    arrange(study, sample_source)
+
+  # sample_date consistency: wherever sample_date, transplant_date and
+  # sample_day_rel_transplant are all non-NA, (sample_date - transplant_date)
+  # must equal sample_day_rel_transplant. Empty-when-correct; today it should
+  # contain exactly Ingham P24's 3 samples, each off by 1 day.
+  sample_date_mismatches <- metadata %>%
+    filter(!is.na(sample_date), !is.na(transplant_date),
+           !is.na(sample_day_rel_transplant)) %>%
+    mutate(
+      sample_date_parsed      = parse_date_flexible(sample_date),
+      transplant_date_parsed  = parse_date_flexible(transplant_date),
+      sample_day_num          = suppressWarnings(as.numeric(sample_day_rel_transplant)),
+      diff_days               = as.numeric(sample_date_parsed - transplant_date_parsed)
+    ) %>%
+    filter(!is.na(diff_days), !is.na(sample_day_num),
+           diff_days != sample_day_num) %>%
+    transmute(
+      `sample-id`,
+      study,
+      person,
+      sample_date,
+      transplant_date,
+      sample_day_rel_transplant,
+      diff_days
+    )
+
   invalid_binary_values <- map_dfr(binary_outcome_cols, function(field) {
     metadata %>%
       distinct(study, value = .data[[field]]) %>%
@@ -1840,7 +1918,6 @@ build_qa <- function(metadata, raw = list()) {
     group_by(study) %>%
     summarise(
       n_samples               = n(),
-      n_myelosuppression      = sum(!is.na(myelosuppression)),
       n_mucositis             = sum(!is.na(mucositis)),
       n_bloodstream_infection = sum(!is.na(bloodstream_infection)),
       n_bronchiolitis_obliterans = sum(!is.na(bronchiolitis_obliterans)),
@@ -1920,6 +1997,8 @@ build_qa <- function(metadata, raw = list()) {
     unmapped_disease_values = unmapped_disease_values,
     noncanonical_nutrition_values = noncanonical_nutrition_values,
     noncanonical_transplant_type_values = noncanonical_transplant_type_values,
+    noncanonical_sample_source_values = noncanonical_sample_source_values,
+    sample_date_mismatches = sample_date_mismatches,
     invalid_binary_values = invalid_binary_values,
     invalid_timepoint_values = invalid_timepoint_values,
     missing_timepoint_samples = missing_timepoint_samples,

@@ -224,7 +224,10 @@ Shared helpers: `organ_involved()`, `organ_patterns`, `parse_liu_agvhd_grade()`,
   severity comparisons with the same caution as `gvhd_stage_note` above.
 - **Ingham cGVHD is a real all-negative.** `cgvhd` is present in the source and
   constant 0 across the cohort, so Ingham contributes 96 confirmed cGVHD
-  negatives (plus the one metadata-less row).
+  negatives (plus the blank extraction control ERR2666947; see 2026-12-07
+  entry). SUPERSEDED 2026-12-03: see Round 1 corrections ("Ingham `cgvhd`
+  triple = NA for every patient") in `Merging/CLAUDE.md` — the source flag is
+  unreliable.
 
 ### Bug found and fixed
 
@@ -456,7 +459,7 @@ Ingham's 1 missing day is the patient with `death = NA` and `censor = NA`.
   - Artacho: codes 1/2/3 only, no NAs, 172 rows — clean.
   - DAmico: BM (n=61), PBSC (n=43) — clean.
   - Fujimoto: BM (n=106), PB (n=141), CB (n=68) — clean.
-  - Ingham: BM (n=56), PBSC (n=28), UC (n=9), BM_UC (n=3), NA (n=1) — one genuinely missing row.
+  - Ingham: BM (n=56), PBSC (n=28), UC (n=9), BM_UC (n=3), NA (n=1) — the NA row is the blank extraction control ERR2666947 (see 2026-12-07 entry; `sample_source = "control"`).
   - Liu: pbsc (n=38), marrow (n=14), cord+cord (n=3), plus 22 donor rows → `none`.
   - Vallet: PBC (n=115), cord blood (n=2), bone marrow (n=1) — clean.
 
@@ -588,10 +591,10 @@ Ingham's 1 NA row is the single sample with no clinical metadata. Liu's 22 NAs a
 
 | Study | Rule | Source columns |
 |---|---|---|
-| Artacho2024 | All four conditioning columns NA — no conditioning data in source. `Myelosuppression` (0/98 samples, 1/74) is a toxicity outcome, not a description of the preparative regimen, and must not be mapped. | — |
+| Artacho2024 | SUPERSEDED 2026-12-07 — `Myelosuppression` is now mapped to `conditioning_intensity` (0 -> MAC, 60 patients / 98 samples; 1 -> RIC, 45 / 74) per Table S1 footnote (e) and Methods (Bacigalupo 2009). `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` remain NA (not recorded). See 2026-12-07 entry. | `Myelosuppression` |
 | DAmico2019 | `conditioning_intensity` = MAC for all 104 samples (data dictionary labels `Conditioning_regimen` as myeloablative for all; confirmed by drug classes present). `conditioning_regimen` from free-text `Conditioning_regimen`: strip/tokenise 6 distinct values. TBI extracted to `conditioning_tbi`. `conditioning_serotherapy` NA — no ATG in source. | `Conditioning_regimen` |
 | Fujimoto2024 | `conditioning_intensity` direct 3-level mapping from `Conditioning_Intensity` (MAC/RIC/NMA). `conditioning_tbi` from `Conditioning_TBI` (yes/no). `conditioning_regimen` and `conditioning_serotherapy` not recorded → NA. | `Conditioning_Intensity`, `Conditioning_TBI` |
-| Ingham2019 | `conditioning_intensity` = MAC for all 96 documented patients (`Myeloabl` non-NA). `conditioning_regimen` assembled from drug-presence flags (binary or dose columns). `conditioning_tbi` from `TBI` column; 7 patients (28 samples) with TBI=NA but Irrad=0 recovered to TBI=0. `conditioning_serotherapy` from `X197ATGmm` (mouse ATG) or `X10Ab` (anti-CD10). The 1 metadata-less sample stays NA across all conditioning columns. | `Myeloabl`, `X233Bu`, `X270Cyclo`, `X284.2Fludarab`, `Total.dose.melphalan..mg.`, `Total.dose.VP16..mg.`, `Total.dose.thiotepa..mg.`, `TBI`, `Irrad`, `X197ATGmm`, `X10Ab` |
+| Ingham2019 | `conditioning_intensity` = MAC for all 96 documented patients (`Myeloabl` non-NA). `conditioning_regimen` assembled from drug-presence flags (binary or dose columns). `conditioning_tbi` from `TBI` column; 7 patients (28 samples) with TBI=NA but Irrad=0 recovered to TBI=0. `conditioning_serotherapy` from `X197ATGmm` (mouse ATG) or `X10Ab` (anti-CD10). The 1 row with `Myeloabl` NA is the blank extraction control ERR2666947 (sample_source = "control"; see 2026-12-07 entry); stays NA across all conditioning columns. | `Myeloabl`, `X233Bu`, `X270Cyclo`, `X284.2Fludarab`, `Total.dose.melphalan..mg.`, `Total.dose.VP16..mg.`, `Total.dose.thiotepa..mg.`, `TBI`, `Irrad`, `X197ATGmm`, `X10Ab` |
 | Liu2017 | `conditioning_intensity`: High → MAC, Intermediate → RIC, Low → NMA. `conditioning_regimen` from `chemotherapy_regimen`: strip parenthetical dose annotations, split on `/`, remove TBI and ATG tokens, map to canonical names, sort. `conditioning_tbi` and `conditioning_serotherapy` extracted from the same parsed regimen string. Donors NA on all four columns. | `conditioning_intensity`, `chemotherapy_regimen` |
 | Vallet2023 | `conditioning_intensity` from `conditioning` (myeloablative → MAC, non myeloablative → NMA; no RIC patients). `conditioning_regimen`, `conditioning_tbi`, `conditioning_serotherapy` all NA — not recorded in source. | `conditioning` |
 
@@ -600,9 +603,9 @@ Ingham's 1 NA row is the single sample with no clinical metadata. Liu's 22 NAs a
 - **DAmico all MAC**: The data dictionary explicitly labels `Conditioning_regimen` as myeloablative for all 104 samples. Five samples have `EDX, FLUDARA, TBI`; Cy/Flu/TBI at ablative doses can be myeloablative but TBI dose is not in the source, so we accept the manuscript's label rather than inferring from the regimen. A QA table (`ingham_mac_tbi_dose_check`) was added to `build_qa()` to flag any Ingham MAC+TBI patients with sub-MAC TBI dose; 3 such rows exist (P23, P25, P27 with doses 400–450 cGy single-fraction) and are recorded here as an open question.
 - **Liu Low → NMA**: The paper's Table 1 labels this group "RIC (low)" parenthetically, but the regimens (Flu/TBI and Cy/ATG) are physiologically non-myeloablative. We map Low → NMA, overriding the parenthetical label.
 - **Liu donor rows**: donors are NA for all four conditioning columns because `conditioning_intensity`, `chemotherapy_regimen`, and all derived columns are patient-specific. `if_else(donor, NA, ...)` is used for TBI and serotherapy to avoid `!donor & str_detect(...)` returning `"0"` instead of NA for donor rows.
-- **Artacho Myelosuppression**: `Myelosuppression` records a transplant-course toxicity (74 positive, 98 negative). This is not a description of the preparative regimen — it occurs after conditioning under MAC, RIC or NMA — and is explicitly excluded from all four conditioning columns with a code comment.
+- **Artacho Myelosuppression**: SUPERSEDED 2026-12-07. See 2026-12-07 entry — the column is now mapped to `conditioning_intensity` (0 -> MAC, 1 -> RIC) per Table S1 footnote (e) and the Methods conditioning intensity definition (Bacigalupo 2009). The earlier reading as a transplant-course toxicity is wrong.
 - **GOTCHA: transmute() shadowing in Liu and Vallet**: `conditioning_intensity` and `chemotherapy_regimen` are source column names in Liu; `conditioning` is a source column name in Vallet. Locals are suffixed (`intensity_liu`, `chem_raw_liu`, `src_cond_vallet`) to prevent silent shadowing.
-- **Ingham TBI recovery**: 7 patients (28 samples) have `TBI` = NA but `Irrad` = 0. `Irrad` = 0 means no radiation of any kind was administered, so TBI must be 0. Recovered with `case_when(!is.na(irrad_ingham) & irrad_ingham == 0L ~ 0L)`. One metadata-less sample remains NA.
+- **Ingham TBI recovery**: 7 patients (28 samples) have `TBI` = NA but `Irrad` = 0. `Irrad` = 0 means no radiation of any kind was administered, so TBI must be 0. Recovered with `case_when(!is.na(irrad_ingham) & irrad_ingham == 0L ~ 0L)`. The blank extraction control ERR2666947 (see 2026-12-07 entry) remains NA.
 - **Ingham bu flag**: `X233Bu` = 1 or 2 (both indicate busulfan administration, 2 likely high-dose variant), so the flag is `df[["X233Bu"]] %in% c(1, 2)`.
 - **build_qa() signature extension**: `build_qa` now accepts `raw = list()` to pass the Ingham source data frame for the dose cross-check. Called as `build_qa(metadata, raw = list(ingham = ingham_raw))` in `harmonize_all()`.
 
@@ -629,7 +632,7 @@ Distinct regimen strings confirmed clean (no `tbi` or `atg` tokens) via `conditi
 - `Canonical_Schema`: add rows for `conditioning_intensity` (type: categorical, vocabulary: MAC | RIC | NMA), `conditioning_regimen` (type: string, format: alphabetically sorted `/`-joined token string), `conditioning_tbi` (type: binary), `conditioning_serotherapy` (type: binary).
 - `Value_Map`: add per-study mappings for `conditioning_intensity` (all 6 studies), `conditioning_regimen` (DAmico, Ingham, Liu), `conditioning_tbi` (DAmico, Fujimoto, Ingham, Liu), `conditioning_serotherapy` (Ingham, Liu).
 - `Coverage`: add rows for all four new columns.
-- `Harmonization_Summary`: note coverage pattern; note Artacho exclusion of Myelosuppression.
+- `Harmonization_Summary`: note coverage pattern. SUPERSEDED 2026-12-07 — do not note "Artacho exclusion of Myelosuppression"; see 2026-12-07 entry.
 - Per-study sheets: update `harmonized_name` and `harmonized_values` for relevant source columns in DAmico, Fujimoto, Ingham, Liu, Vallet.
 
 ---
@@ -638,7 +641,7 @@ Distinct regimen strings confirmed clean (no `tbi` or `atg` tokens) via `conditi
 
 **Decision.** Four binary event flags added at the end of `target_cols`, after `end_observation_day_rel_transplant`, all added to `binary_outcome_cols`:
 
-- `myelosuppression` — myelosuppression during the transplant course
+- `myelosuppression` — myelosuppression during the transplant course (SUPERSEDED 2026-12-07: the only source, Artacho `Myelosuppression`, is now mapped to `conditioning_intensity` instead, and the `myelosuppression` column has been dropped from the schema)
 - `mucositis` — mucositis (oral/GI) during the transplant course
 - `bloodstream_infection` — documented bacteraemia or fungaemia post-transplant
 - `bronchiolitis_obliterans` — bronchiolitis obliterans syndrome
@@ -651,7 +654,7 @@ No time-to-event columns and no severity columns for any of these. Where a sourc
 
 | Study | Variable | Rule | Source columns |
 |---|---|---|---|
-| Artacho | myelosuppression | 0→0, 1→1, no NAs | `Myelosuppression` |
+| Artacho | myelosuppression | SUPERSEDED 2026-12-07 — `Myelosuppression` is now `conditioning_intensity` (0 -> MAC, 1 -> RIC); the `myelosuppression` column no longer exists | `Myelosuppression` |
 | Artacho | mucositis | Yes→1, No→0, no NAs | `Mucositis` |
 | Artacho | bloodstream_infection, bronchiolitis_obliterans | NA | — |
 | DAmico | mucositis | I/II/III→1; `/`→0; NA→0 (ungraded = mucositis-free per source) | `Mucositis_grade` |
@@ -666,7 +669,7 @@ No time-to-event columns and no severity columns for any of these. Where a sourc
 
 ### Decisions taken along the way
 
-- **Artacho Myelosuppression correctly excluded from conditioning**: confirmed the conditioning_intensity block uses only the preparative regimen columns; `Myelosuppression` is a transplant-course toxicity and appears only in this secondary outcome column, not in `conditioning_intensity`.
+- **Artacho Myelosuppression correctly excluded from conditioning**: SUPERSEDED 2026-12-07. The reading was wrong; the column IS conditioning intensity (Table S1 footnote (e), Methods). See 2026-12-07 entry — `Myelosuppression` is now mapped to `conditioning_intensity`, and the `myelosuppression` column has been removed from the schema.
 - **DAmico mucositis "/" → 0**: the source uses "/" (5 patients) to indicate the patient was not graded rather than absent. Per spec, ungraded = mucositis-free in this source. NA (5 patients, separately) also → 0. Total 94 yes / 10 no.
 - **DAmico BSI NA → 0**: the manuscript explicitly states all BSI events were in the PN group; the EN group had zero BSI. NA therefore genuinely means no event, not missing data. Total 39 yes / 65 no.
 - **Vallet BOS NA → 0**: the data dictionary entry for `bos` states that missing means no BOS. Manuscript Table 1 confirms exactly 2 cases (both confirmed by the 2 "yes" values). Total 2 yes / 116 no.
@@ -844,3 +847,143 @@ Vallet 12.
 - `Value_Map`: replace the disease rows with the `disease_labels` table (all
   nine studies).
 - `Harmonization_Summary`: disease rule for each of the six round 1 studies.
+
+## 2026-12-07 — sample_source column, Artacho conditioning intensity, date QA
+
+**Decision.** Four changes to the round 1 harmonization, all applied to the
+six round 1 studies only (round 2 studies are not yet wired into
+`harmonize_all()`):
+
+1. **New `sample_source` column**, canonical values `patient` / `donor` /
+   `control` (vector `sample_source_levels`), placed in `target_cols`
+   immediately after `person`. A new QA table
+   `noncanonical_sample_source_values` lists any value outside the vocabulary
+   or any NA, so the column must be populated on every row.
+2. **Artacho `Myelosuppression` is conditioning intensity, not a toxicity
+   outcome.** Maps 0 -> MAC, 1 -> RIC. `myelosuppression` is dropped from
+   `target_cols`, `binary_outcome_cols`, `person_level_fields`, and
+   `secondary_outcomes_coverage` (it was Artacho-only and would be all NA
+   after this change).
+3. **New GVHD prophylaxis level `cni-mmf-ptcy`** added to
+   `gvhd_prophylaxis_levels`, between `cni-mmf` and `cni-steroid`. Covers
+   post-transplant cyclophosphamide + CNI + MMF. No round 1 study emits it;
+   added here so round 2 (Jarosch PTCy/Tacro/MMF; Spindelboek patient E
+   second HSCT) is not blocked by a vocabulary change later.
+4. **New QA table `sample_date_mismatches`.** Flags rows where
+   `sample_date - transplant_date` differs from `sample_day_rel_transplant`
+   when all three are non-NA. Empty-when-correct.
+
+**Why.** These are the three round 1 corrections from the 2026-12-03 paper
+audit that touch the shared schema (sample_source, Artacho conditioning,
+Ingham blank control), plus one cross-study QA to catch future
+date/timepoint drift at the boundary.
+
+### Per-study rules
+
+| study | sample_source | notes |
+|---|---|---|
+| Artacho | `"patient"` (constant) | no donor or control rows |
+| DAmico  | `"patient"` (constant) | |
+| Fujimoto | `"patient"` (constant) | |
+| Ingham  | `"control"` if `sample_title == "negative_control"` (ERR2666947, one row), else `"patient"` | control row has `person` NA and every clinical column NA via the existing `lookup_person` + `to_schema` path |
+| Liu     | `"donor"` where `tolower(donor_or_patient) == "donor"` (22 rows), else `"patient"` (57 rows) | donor rows already get `disease = "none"`, `transplant_type = "none"`, and all outcomes NA; this just makes that explicit |
+| Vallet  | `"patient"` (constant) | |
+
+### Decisions taken along the way
+
+- **Artacho conditioning intensity, Table S1 footnote (e).** Table S1
+  footnote (e) on the `Myelosuppression` header decodes the column as
+  "0 = complete; 1 = reduced"; a separate footnote calls the groups
+  "intense" vs "reduced" myelosuppression treatment; Methods list
+  "conditioning intensity, either reduced or complete" and cite Bacigalupo
+  2009 ("Defining the intensity of conditioning regimens"). Code 1 patients
+  are substantially older than code 0 (mean 54.6 vs 39.1 years, from the
+  audit), which fits the RIC/MAC age split. Mapped 0 -> MAC
+  (60 patients / 98 samples), 1 -> RIC (45 patients / 74 samples).
+  Caveat logged in the per-study comment: "reduced" per Bacigalupo may
+  include NMA, which the source does not separate.
+- **Artacho `myelosuppression` drop, not NA-out.** Artacho was the only
+  source of the `myelosuppression` column; keeping the column with every
+  row NA is just noise. Removed from `target_cols`, `binary_outcome_cols`,
+  `person_level_fields` and `secondary_outcomes_coverage`. The code
+  comment no longer calls the source column a toxicity outcome; the
+  rationale in the Round 1 "2026-08-18 Conditioning variables" entry is
+  superseded by this entry's Artacho rule.
+- **Ingham ERR2666947 kept with its own `sample_source` level.** Decided
+  with Sophie. Methods say "DNA from fecal samples and a blank control
+  were isolated"; `sample_title` is `negative_control` and `patient` is
+  NA, so no clinical data exist for this row. Keeping it (rather than
+  excluding it from the harmonized metadata) lets it be filtered out at
+  analysis time or used for decontamination. Adds a canonical level
+  rather than overloading `patient`. The code comments and the
+  `missing_timepoint_samples` test wording now call this out as the
+  blank extraction control, replacing the "metadata-less row" phrasing.
+- **`cni-mmf-ptcy` placement.** Between `cni-mmf` and `cni-steroid` so
+  the vocabulary groups the CNI-partner options first. Round 1 studies
+  do not emit it today; the comment on the vector says so, and the
+  existing `noncanonical_gvhd_prophylaxis_values` QA table will catch any
+  stray emission.
+- **`sample_date_mismatches` scope.** Only fires where all three of
+  `sample_date`, `transplant_date` and `sample_day_rel_transplant` are
+  non-NA. Studies that do not carry calendar dates (Fujimoto, Liu,
+  DAmico) are not flagged. The cross-check uses `parse_date_flexible`
+  (same parser as the harmonizer) on the already-stringified columns,
+  since `to_schema()` has coerced everything to character.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the six real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 242 checks** (229 before; 13 new: 4 unit, 9 end-to-end for
+sample_source / myelosuppression removal / Artacho conditioning_intensity /
+date QA).
+
+Observed:
+
+```
+sample_source counts per study:
+   study sample_source   n
+ Artacho       patient 172
+  DAmico       patient 104
+Fujimoto       patient 315
+  Ingham       control   1
+  Ingham       patient  96
+     Liu         donor  22
+     Liu       patient  57
+  Vallet       patient 118
+```
+
+Artacho conditioning_intensity vs source `Myelosuppression`: 0 -> MAC on
+98 samples (60 patients), 1 -> RIC on 74 samples (45 patients); no
+mismatches.
+
+`sample_date_mismatches` contains exactly 3 rows, all Ingham P24
+(ERR2666922, ERR2666923, ERR2666924), each off by 1 day (sample_date -
+transplant_date is -20/20/33 vs recorded sample_day_rel_transplant
+-19/21/34). Matches the expected non-empty set from the 2026-12-03 audit.
+
+**Workbook edits still owed.**
+
+- `Canonical_Schema`: add a row for `sample_source` (type: categorical,
+  vocabulary: patient | donor | control) immediately after `person`;
+  **delete** the `myelosuppression` row (column no longer emitted); keep
+  the `conditioning_intensity` row's value set unchanged.
+- `Value_Map`: add rows mapping each study's `sample_source` rule to the
+  canonical value; add the new `cni-mmf-ptcy` row (round 2 usage only,
+  for completeness); replace the Artacho `Myelosuppression` rows with
+  the new conditioning_intensity mapping (0 -> MAC, 1 -> RIC); delete
+  any Artacho rows that map `Myelosuppression` to `myelosuppression`.
+- `Harmonization_Summary`:
+  - Artacho: rewrite the conditioning_intensity rule to cite Table S1
+    footnote (e) and Methods conditioning intensity definition
+    (Bacigalupo 2009); note that `Myelosuppression` is the source
+    column; remove the "no conditioning_intensity" caveat; also remove
+    the Artacho row for `myelosuppression`.
+  - Ingham: rewrite the ERR2666947 caveat from "one metadata-less row"
+    to "blank extraction control (`sample_title = negative_control`);
+    `sample_source = control`; all clinical columns NA".
+- Per-study sheets (`Artacho`, `Ingham`, `Liu`): add `harmonized_name`
+  entries for `sample_source` on the relevant source columns
+  (Artacho: none, constant; Ingham: `sample_title`; Liu:
+  `donor_or_patient`). Artacho `Myelosuppression` `harmonized_name`
+  becomes `conditioning_intensity`, not `myelosuppression`.

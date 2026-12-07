@@ -28,8 +28,12 @@ check <- function(label, ok) {
 # =============================================================================
 cat("\n=== Part 1: helper unit tests ===\n")
 
-check("timepoint appears immediately after person",
-      identical(target_cols[3:4], c("person", "timepoint")))
+check("sample_source appears immediately after person",
+      identical(target_cols[3:4], c("person", "sample_source")))
+check("timepoint appears immediately after sample_source",
+      identical(target_cols[4:5], c("sample_source", "timepoint")))
+check("sample_source_levels == c('patient','donor','control')",
+      identical(sample_source_levels, c("patient", "donor", "control")))
 
 days <- c(-30, -8, -7.0001, -7, -2, -1.0001, -1, 0, 1, 1.5, 2, 13, 13.9, 14,
           20, 20.9, 21, 100, NA)
@@ -83,9 +87,10 @@ check("harmonize_cgvhd_stage aligns NIH and Shulman vocabularies",
         c(1, 2, 3, 1, 2, 3, NA)
       ))
 
-check("gvhd_prophylaxis_levels contains all five canonical values",
+check("gvhd_prophylaxis_levels contains all six canonical values incl. cni-mmf-ptcy",
       identical(gvhd_prophylaxis_levels,
-                c("cni-mtx", "cni-mmf", "cni-steroid", "cni-alone", "other")))
+                c("cni-mtx", "cni-mmf", "cni-mmf-ptcy", "cni-steroid",
+                  "cni-alone", "other")))
 check("gvhd_prophylaxis_cni_levels contains both canonical CNI names",
       identical(gvhd_prophylaxis_cni_levels, c("cyclosporine", "tacrolimus")))
 check("gvhd_prophylaxis and gvhd_prophylaxis_cni appear after the conditioning block",
@@ -113,14 +118,16 @@ check("conditioning block (4 cols) precedes gvhd_prophylaxis",
       match("conditioning_serotherapy", target_cols) <
         match("gvhd_prophylaxis", target_cols))
 
-check("all four secondary outcome cols in binary_outcome_cols",
-      all(c("myelosuppression", "mucositis",
-            "bloodstream_infection", "bronchiolitis_obliterans") %in%
+check("three secondary outcome cols in binary_outcome_cols",
+      all(c("mucositis", "bloodstream_infection", "bronchiolitis_obliterans") %in%
             binary_outcome_cols))
+check("myelosuppression is NOT in target_cols or binary_outcome_cols",
+      !"myelosuppression" %in% target_cols &&
+        !"myelosuppression" %in% binary_outcome_cols)
 check("secondary outcomes appear at end of target_cols in correct order",
       {
         idx <- match(c("end_observation_day_rel_transplant",
-                       "myelosuppression", "mucositis",
+                       "mucositis",
                        "bloodstream_infection", "bronchiolitis_obliterans"),
                      target_cols)
         all(!is.na(idx)) && all(diff(idx) == 1L)
@@ -205,23 +212,91 @@ if (!all(file.exists(full))) {
     if (!ok) print(head(as.data.frame(qa[[nm]]), 10))
   }
 
-  # Ingham contributes one sequencing run with no clinical metadata at all (no
-  # patient, no timepoint). It is the only sample allowed to lack a timepoint.
-  check("the only sample missing a timepoint is the metadata-less Ingham run",
+  # Ingham's only row missing a timepoint is the blank extraction control
+  # ERR2666947 (sample_source = "control"). It is the only sample allowed to
+  # lack a timepoint.
+  check("the only sample missing a timepoint is Ingham's blank control ERR2666947",
         {
           miss <- qa$missing_timepoint_samples
-          nrow(miss) <= 1 &&
-            (nrow(miss) == 0 ||
-               all(miss$`sample-id` %in% md$`sample-id`[is.na(md$person)]))
+          nrow(miss) == 1 && miss$`sample-id`[1] == "ERR2666947"
         })
 
   check("column order matches target_cols", identical(names(md), target_cols))
+
+  # --- sample_source -----------------------------------------------------------
+  cat("\n--- sample_source ---\n")
+  check("QA noncanonical_sample_source_values is empty",
+        nrow(qa$noncanonical_sample_source_values) == 0)
+  if (nrow(qa$noncanonical_sample_source_values) > 0)
+    print(as.data.frame(qa$noncanonical_sample_source_values))
+
+  check("every sample_source value is canonical",
+        all(md$sample_source %in% sample_source_levels))
+
+  cat("  sample_source counts per study:\n")
+  print(as.data.frame(
+    dplyr::count(md, study, sample_source, name = "n")), row.names = FALSE)
+
+  # Per-study counts: Artacho/DAmico/Fujimoto/Vallet are all patient.
+  for (sl in c(study_labels[["artacho"]], study_labels[["damico"]],
+               study_labels[["fujimoto"]], study_labels[["vallet"]])) {
+    sub <- md[md$study == sl, ]
+    check(sprintf("%s sample_source is 'patient' for every row", sl),
+          all(sub$sample_source == "patient"))
+  }
+  # Liu: 22 donor rows, 57 patient rows.
+  check("Liu sample_source matches donor_or_patient (22 donor, 57 patient)",
+        {
+          sub <- md[md$study == study_labels[["liu"]], ]
+          expected <- ifelse(tolower(raw$liu$donor_or_patient) == "donor",
+                             "donor", "patient")
+          identical(sub$sample_source, expected) &&
+            sum(sub$sample_source == "donor") == 22 &&
+            sum(sub$sample_source == "patient") == 57
+        })
+  # Ingham: exactly one control row, ERR2666947.
+  check("Ingham has exactly one 'control' sample_source row (ERR2666947)",
+        {
+          sub <- md[md$study == study_labels[["ingham"]], ]
+          ctrl_ids <- sub$`sample-id`[sub$sample_source == "control"]
+          length(ctrl_ids) == 1 && ctrl_ids == "ERR2666947"
+        })
+  check("Ingham ERR2666947 has person NA and every clinical column NA",
+        {
+          r <- md[md$`sample-id` == "ERR2666947", ]
+          is.na(r$person) && is.na(r$timepoint) && is.na(r$sex) &&
+            is.na(r$age) && is.na(r$disease) && is.na(r$transplant_type) &&
+            is.na(r$agvhd) && is.na(r$conditioning_intensity) &&
+            is.na(r$conditioning_regimen) && is.na(r$conditioning_tbi) &&
+            is.na(r$gvhd_prophylaxis) && is.na(r$death) && is.na(r$relapse)
+        })
+  check("Ingham non-control rows are all sample_source='patient'",
+        {
+          sub <- md[md$study == study_labels[["ingham"]], ]
+          all(sub$sample_source[sub$`sample-id` != "ERR2666947"] == "patient")
+        })
+
+  # --- sample_date consistency QA ---------------------------------------------
+  cat("\n--- sample_date consistency ---\n")
+  check("sample_date_mismatches is exactly 3 rows (Ingham P24, off by 1 day each)",
+        {
+          sm <- qa$sample_date_mismatches
+          nrow(sm) == 3 &&
+            all(sm$study == study_labels[["ingham"]]) &&
+            all(sm$person == sm$person[1]) &&
+            all(sm$`sample-id` %in%
+                  c("ERR2666922", "ERR2666923", "ERR2666924")) &&
+            all(abs(as.numeric(sm$diff_days) -
+                      as.numeric(sm$sample_day_rel_transplant)) == 1)
+        })
+  if (nrow(qa$sample_date_mismatches) > 0)
+    print(as.data.frame(qa$sample_date_mismatches), row.names = FALSE)
 
   # --- disease: every source label mapped, one value per label ----------------
   check("QA unmapped_disease_values is empty", nrow(qa$unmapped_disease_values) == 0)
   if (nrow(qa$unmapped_disease_values) > 0) print(as.data.frame(qa$unmapped_disease_values))
   check("QA noncanonical_disease_values is empty", nrow(qa$noncanonical_disease_values) == 0)
-  check("only the metadata-less Ingham run has no disease",
+  check("only Ingham's blank control row (ERR2666947) has no disease",
         all(is.na(md$person[is.na(md$disease)])) && sum(is.na(md$disease)) == 1)
   disease_xtab <- bind_rows(lapply(names(disease_source_columns), function(k) {
     tibble(study = study_labels[[k]],
@@ -968,12 +1043,32 @@ if (!all(file.exists(full))) {
         nrow(qa$invalid_binary_values) == 0)
 
   # --- Artacho ----------------------------------------------------------------
-  check("Artacho Myelosuppression=1 → myelosuppression='1'",
-        all(am$myelosuppression[raw$artacho$Myelosuppression == 1] == "1"))
-  check("Artacho Myelosuppression=0 → myelosuppression='0'",
-        all(am$myelosuppression[raw$artacho$Myelosuppression == 0] == "0"))
-  check("Artacho myelosuppression has no NAs",
-        sum(is.na(am$myelosuppression)) == 0)
+  check("myelosuppression column is absent from the output",
+        !"myelosuppression" %in% names(md))
+  check("Artacho Myelosuppression=0 → conditioning_intensity='MAC'",
+        all(am$conditioning_intensity[raw$artacho$Myelosuppression == 0] == "MAC"))
+  check("Artacho Myelosuppression=1 → conditioning_intensity='RIC'",
+        all(am$conditioning_intensity[raw$artacho$Myelosuppression == 1] == "RIC"))
+  check("Artacho Myelosuppression maps MAC=60 patients (98 samples), RIC=45 patients (74 samples)",
+        {
+          samp <- as.data.frame(dplyr::count(am, conditioning_intensity))
+          pat  <- as.data.frame(dplyr::count(dplyr::distinct(am, person,
+                                                             conditioning_intensity),
+                                             conditioning_intensity))
+          identical(samp$n[match(c("MAC", "RIC"), samp$conditioning_intensity)],
+                    c(98L, 74L)) &&
+            identical(pat$n[match(c("MAC", "RIC"), pat$conditioning_intensity)],
+                      c(60L, 45L))
+        })
+  check("Artacho conditioning_intensity cross-tab vs Myelosuppression matches",
+        {
+          xt <- table(raw$artacho$Myelosuppression, am$conditioning_intensity,
+                      useNA = "ifany")
+          identical(as.integer(xt["0", "MAC"]), 98L) &&
+            identical(as.integer(xt["1", "RIC"]), 74L) &&
+            !("MAC" %in% colnames(xt) && "1" %in% rownames(xt) && xt["1", "MAC"] > 0) &&
+            !("RIC" %in% colnames(xt) && "0" %in% rownames(xt) && xt["0", "RIC"] > 0)
+        })
   check("Artacho Mucositis Yes → mucositis='1'",
         all(am$mucositis[raw$artacho$Mucositis == "Yes"] == "1"))
   check("Artacho Mucositis No → mucositis='0'",
@@ -1004,18 +1099,16 @@ if (!all(file.exists(full))) {
   check("DAmico bloodstream_infection count: 39 yes / 65 no",
         sum(dm$bloodstream_infection == "1") == 39 &&
           sum(dm$bloodstream_infection == "0") == 65)
-  check("DAmico myelosuppression is all NA",
-        all(is.na(dm$myelosuppression)))
   check("DAmico bronchiolitis_obliterans is all NA",
         all(is.na(dm$bronchiolitis_obliterans)))
 
-  # --- Fujimoto and Ingham: all four NA ---------------------------------------
-  check("Fujimoto all four secondary outcome cols are all NA",
-        all(is.na(fm$myelosuppression)) && all(is.na(fm$mucositis)) &&
+  # --- Fujimoto and Ingham: all three remaining secondary cols NA ------------
+  check("Fujimoto all three secondary outcome cols are all NA",
+        all(is.na(fm$mucositis)) &&
           all(is.na(fm$bloodstream_infection)) &&
           all(is.na(fm$bronchiolitis_obliterans)))
-  check("Ingham all four secondary outcome cols are all NA",
-        all(is.na(im$myelosuppression)) && all(is.na(im$mucositis)) &&
+  check("Ingham all three secondary outcome cols are all NA",
+        all(is.na(im$mucositis)) &&
           all(is.na(im$bloodstream_infection)) &&
           all(is.na(im$bronchiolitis_obliterans)))
 
@@ -1025,9 +1118,8 @@ if (!all(file.exists(full))) {
           donor_flag <- tolower(raw$liu$donor_or_patient) == "donor"
           all(is.na(lm$bloodstream_infection[donor_flag]))
         })
-  check("Liu myelosuppression, mucositis, bronchiolitis_obliterans all NA",
-        all(is.na(lm$myelosuppression)) && all(is.na(lm$mucositis)) &&
-          all(is.na(lm$bronchiolitis_obliterans)))
+  check("Liu mucositis and bronchiolitis_obliterans all NA",
+        all(is.na(lm$mucositis)) && all(is.na(lm$bronchiolitis_obliterans)))
   check("Liu col1 BSI=1 strings yield bloodstream_infection='1'",
         {
           bsi1_strings <- names(liu_bsi_col1_map)[liu_bsi_col1_map == "1"]
@@ -1069,8 +1161,6 @@ if (!all(file.exists(full))) {
   check("Vallet bronchiolitis_obliterans count: 2 yes / 116 no",
         sum(vm$bronchiolitis_obliterans == "1") == 2 &&
           sum(vm$bronchiolitis_obliterans == "0") == 116)
-  check("Vallet myelosuppression is all NA",
-        all(is.na(vm$myelosuppression)))
   check("Vallet mucositis is all NA",
         all(is.na(vm$mucositis)))
   check("Vallet bloodstream_infection is all NA",
