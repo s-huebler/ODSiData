@@ -9,16 +9,19 @@
 
 \item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJEB39834}.
 \item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers.
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The
+paper labels the pair 16s\_515\_S3\_fwd and 16s\_806\_S2\_rev, and prints both fully
+specified with no degenerate positions.
   \begin{itemize}
-  \item Forward primer (515-S3 Fwd): \texttt{TGCCAGCAGCCGCGGTAA}
-  \item Reverse primer (806-S2 Rev): \texttt{GGACTACCAGGGTATCTAAT}
+  \item Forward primer, 533F (S-D-Bact-0516-a-S-18): \texttt{TGCCAGCAGCCGCGGTAA}
+  \item Reverse primer, E806R (S-D-Bact-0787-a-A-20): \texttt{GGACTACCAGGGTATCTAAT}
+  \item Reverse primer, revcomp, trimmed as the 3' adapter: \texttt{ATTAGATACCCTGGTAGTCC}
   \end{itemize}
 \item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
   \begin{itemize}
-  \item \texttt{--p-trunc-len}: 257
+  \item \texttt{--p-trunc-len}: 249
   \item \texttt{--p-trim-left}: 0
-  \item \texttt{--p-max-ee}: 2
+  \item \texttt{--p-max-ee}: 3
   \item \texttt{--p-trunc-q}: 2
   \end{itemize}
 \end{itemize}

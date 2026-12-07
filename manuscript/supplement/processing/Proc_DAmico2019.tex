@@ -8,18 +8,23 @@
 \begin{itemize}
 \item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA592853}.
   \begin{itemize}
-  \item Reads are deposited pre-joined: each run is a single, near full-length V3-V4 amplicon (341F at the 5' end, revcomp(785R) at the 3' end) rather than separate R1/R2 pairs. Splitting the reads back into paired R1/R2 for DADA2 was attempted, but the recovered reverse reads were too short to reliably overlap on the amplicon, so the reads were instead kept single-end/pre-merged and denoised with Deblur.
+  \item Reads are deposited pre-joined: each run is a single, near full-length V3-V4 amplicon (341F at the 5' end, revcomp(785R) at the 3' end) rather than separate R1/R2 pairs. Splitting the reads back into paired R1/R2 for DADA2 was attempted, but the recovered reverse reads were too short to reliably overlap on the amplicon, so the reads were instead kept single-end/pre-merged and denoised with DADA2 \texttt{denoise-single}.
   \end{itemize}
 \item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers.
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers in
+two separate passes, the 5' forward primer first, discarding untrimmed reads, then the
+3' reverse-primer reverse complement. The paper labels this pair 341F and 785R.
   \begin{itemize}
-  \item Forward primer (341F): \texttt{CCTACGGGNGGCWGCAG}
-  \item Reverse primer, revcomp (785R): \texttt{GGATTAGATACCCBDGTAGTC}
+  \item Forward primer, Bakt\_341F (S-D-Bact-0341-b-S-17): \texttt{CCTACGGGNGGCWGCAG}
+  \item Reverse primer, revcomp of Bakt\_805R (S-D-Bact-0785-a-A-21): \texttt{GGATTAGATACCCBDGTAGTC}
   \end{itemize}
-\item \textbf{Denoise:} QIIME 2 Deblur \texttt{denoise-16S} was used.
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-single} was used. Fixed-length
+truncation disabled, so naturally shorter V3-V4 amplicons are retained rather than
+discarded.
   \begin{itemize}
-  \item \texttt{--p-trim-length}: 400
-  \item \texttt{--p-left-trim-len}: 0
-  \item Quality-filter minimum q-score: 4
+  \item \texttt{--p-trunc-len}: 0
+  \item \texttt{--p-trim-left}: 0
+  \item \texttt{--p-max-ee}: 5.0
+  \item \texttt{--p-trunc-q}: 0
   \end{itemize}
 \end{itemize}

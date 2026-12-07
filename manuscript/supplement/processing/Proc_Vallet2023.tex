@@ -8,10 +8,15 @@
 \begin{itemize}
 \item \textbf{Fetch:} SRA reads were fetched from BioProject \texttt{PRJNA902819}
 \item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed paired-end sequences.
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. We note here that a typo appears in the original text with a leading T mis-added to the forward primer. We print the correct reversion here. 
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The
+paper prints the forward primer as \texttt{TACGGRAGGCAGCAG}, but the deposited reads carry
+no such leading T. In a sampled run, 89\% of R1 reads begin \texttt{ACGGRAGGCAGCAG} and
+81\% of R2 reads begin \texttt{TACCAGGGTATCTAAT}, so the 14 nt forward core is what is
+trimmed here. The paper labels the pair V3fwd and V4rev. Neither matches a probeBase entry
+exactly, so the names below are the nearest entries.
   \begin{itemize}
-  \item Forward primer (): ACGGRAGGCAGCAG
-  \item Reverse primer (): TACCAGGGTATCTAAT
+  \item Forward primer, U341F (S-*-Univ-0341-b-S-17): \texttt{ACGGRAGGCAGCAG}
+  \item Reverse primer, 802R (S-D-Bact-0785-b-A-18): \texttt{TACCAGGGTATCTAAT}
   \end{itemize}
 \item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-paired} was used.
   \begin{itemize}

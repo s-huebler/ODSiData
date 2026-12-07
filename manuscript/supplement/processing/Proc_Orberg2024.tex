@@ -6,18 +6,26 @@
 % =====================================================================
 
 \begin{itemize}
-\item \textbf{Fetch:} \tbd
-\item \textbf{Import:} \tbd
-\item \textbf{Trim:} \tbd
+\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB53547} (269 runs).
   \begin{itemize}
-  \item Forward primer (\tbd): \tbd
-  \item Reverse primer (\tbd): \tbd
+  \item The deposit mixes three run groups, identified by the sample-name prefix. Only the
+  \texttt{MO16S\_} 16S group is used here. The \texttt{SJ16S\_} group retains its barcode and
+  forward primer and additionally carries an off-target V3-V4 amplicon, and the
+  \texttt{MOITS\_} group is fungal ITS1, so both are excluded.
   \end{itemize}
-\item \textbf{Denoise:} \tbd
+\item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
+\item \textbf{Trim:} The depositor removed the barcode, adapter and forward primer before
+deposition, so the QIIME 2 cutadapt 'trim' stage is a no-op for this study and denoising reads
+\texttt{demux.qza} directly. Supplying the forward primer would discard essentially every read.
   \begin{itemize}
-  \item \texttt{--p-trim-left}: \tbd
-  \item \texttt{--p-trunc-len}: \tbd
-  \item \texttt{--p-max-ee}: \tbd
-  \item \texttt{--p-trunc-q}: \tbd
+  \item Forward primer, 27F (S-D-Bact-0008-c-S-20): removed by the depositor
+  \item Reverse primer, 534R (S-D-Bact-0517-a-A-18): removed by the depositor
+  \end{itemize}
+\item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
+  \begin{itemize}
+  \item \texttt{--p-trim-left}: 17
+  \item \texttt{--p-trunc-len}: 350
+  \item \texttt{--p-max-ee}: 5.0
+  \item \texttt{--p-trunc-q}: 2
   \end{itemize}
 \end{itemize}

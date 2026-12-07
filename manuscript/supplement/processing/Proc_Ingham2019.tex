@@ -6,15 +6,31 @@
 % =====================================================================
 
 \begin{itemize}
-\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB25221}. This study is 454 pyrosequencing data with several ENA/\texttt{fasterq-dump} quirks (a byte-identical duplicate file per run, mixed forward/reverse orientation tagged in the read name, and a retained 3' reverse primer plus technical tail), so a mandatory local cleanup step runs on the raw fetch output before import.
+\item \textbf{Fetch:} ENA reads were fetched from BioProject \texttt{PRJEB25221} (97 runs).
   \begin{itemize}
-  \item \texttt{chpc/lib/prep\_ingham\_454.sh} normalizes each run: it drops the duplicate \texttt{\_2} file, pools the \texttt{\_1} and bare FASTQ, trims the retained 3' reverse-primer sequence and 454 technical tail with cutadapt (offering revcomp(926R) and revcomp(519F) as alternative 3' adapters so each read is trimmed in point native orientation, keeping untrimmed reads), reverse-complements reads tagged \texttt{.R2\_} in the read name so all reads end up forward-oriented (519F$\rightarrow$926R), deduplicates by read ID, and writes one clean, primer-free, single-orientation FASTQ per run (archiving the raw inputs to \texttt{RawData/\_raw454/}).
+  \item The deposit is the authors' own demultiplexing output rather than raw flowgram
+  data, which leaves the reads in a state no standard import handles. The 5' forward
+  primer has already been removed, so no read begins with a primer. The run was
+  bidirectional, so reads are in mixed orientation and are distinguished only by a tag
+  in the read name, \texttt{.R1\_} for 519F$\rightarrow$926R and \texttt{.R2\_} for
+  926R$\rightarrow$519F. The authors disabled reverse-primer removal at demultiplexing,
+  so each read still carries its 3' reverse primer followed by a 454 technical tail of
+  roughly 50 bases. Separately, \texttt{fasterq-dump} returns three files per run, two
+  of which are byte-identical.
+  \item \texttt{chpc/lib/prep\_ingham\_454.sh} normalizes all of this before import. It
+  drops the duplicate file, pools the remainder, then trims the 3' reverse primer and
+  tail with cutadapt, supplying both revcomp(926R) and revcomp(519F) as 3' adapters so
+  that each read is trimmed in its own native orientation, keeping rather than
+  discarding reads that never reach a primer. It then reverse-complements the
+  \texttt{.R2\_} reads so the whole set runs 519F$\rightarrow$926R, deduplicates by read
+  ID, and writes one clean, primer-free, single-orientation FASTQ per run, archiving the
+  raw inputs to \texttt{RawData/\_raw454/}.
   \end{itemize}
 \item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences.
 \item \textbf{Trim:} Primers were already removed by \texttt{prep\_ingham\_454.sh} at the fetch step above, so the standard QIIME 2 cutadapt 'trim' stage is a no-op for this study.
   \begin{itemize}
-  \item Forward primer (519F): \texttt{CAGCAGCCGCGGTAATAC}
-  \item Reverse primer (926R): \texttt{CCGTCAATTCCTTTGAGTTT}
+  \item Forward primer, U519F (S-*-Univ-0519-a-S-18): \texttt{CAGCAGCCGCGGTAATAC}
+  \item Reverse primer, 926r (S-D-Bact-0907-a-A-19): \texttt{CCGTCAATTCCTTTGAGTTT}
   \end{itemize}
 \item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-pyro} was used.
   \begin{itemize}

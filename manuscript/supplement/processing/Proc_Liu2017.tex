@@ -8,17 +8,21 @@
 \begin{itemize}
 \item \textbf{Fetch:} ENA reads were fetched from European Nucleotide Archive ERP017899
 \begin{itemize}
-    \item R1 and R2 reads were uploaded separately. Preprocessing was done to determine which read was which orientation. As only the V4 region was sampled, foreward reads carried the full length of the sample, and only forward reads were kept. 
+    \item R1 and R2 reads were uploaded separately. Preprocessing was done to determine which read was which orientation. As only the V4 region was sampled, forward reads carried the full length of the sample, and only forward reads were kept. 
 \end{itemize}
 \item \textbf{Import:} Reads were imported into QIIME 2 as demultiplexed single-end sequences. 
-\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers
+\item \textbf{Trim:} QIIME 2 cutadapt was used to remove the amplification primers. The paper labels the
+pair 534 F and 806 R, and its forward sequence is the one indexed under U515F. Its reverse
+carries one more degenerate position (W) than the probeBase entry for 806R.
   \begin{itemize}
-  \item Forward primer (534F/515F Fwd): GTGCCAGCMGCCGCGGTAA
-  \item Reverse primer (806R Rev): GGACTACHVGGGTWTCTAAT
+  \item Forward primer, U515F (S-*-Univ-0515-a-S-19): \texttt{GTGCCAGCMGCCGCGGTAA}
+  \item Reverse primer, 806R (S-D-Bact-0787-b-A-20): \texttt{GGACTACHVGGGTWTCTAAT}
+  \item Reverse primer, revcomp, trimmed as the 3' adapter: \texttt{ATTAGAWACCCBDGTAGTCC}
   \end{itemize}
 \item \textbf{Denoise:} QIIME 2 DADA2 \texttt{denoise-single} was used.  
   \begin{itemize}
   \item \texttt{--p-trunc-len}: 230
   \item \texttt{--p-max-ee}: 2
+  \item \texttt{--p-trunc-q}: 2
   \end{itemize}
 \end{itemize}

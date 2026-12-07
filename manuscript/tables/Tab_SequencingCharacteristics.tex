@@ -1,6 +1,7 @@
 % =====================================================================
 % tables/Tab_SequencingCharacteristics.tex
 % Table: sample generation and 16S sequencing characteristics for each cohort.
+% Both Manuscript.tex and AnalysisSubCohort.tex wrap it in landscape (pdflscape).
 % Label: tab:seq
 % Inserted with \input{tables/Tab_SequencingCharacteristics} by: Manuscript.tex, AnalysisSubCohort.tex
 % Needs from the host preamble: tabularray, \tbd
@@ -20,29 +21,37 @@
 \label{tab:seq}
 \begin{tblr}{
   width = \linewidth,
-  colspec = {Q[l,m,0.16\linewidth] Q[l,m,0.14\linewidth] Q[l,m,0.08\linewidth] Q[l,m,0.24\linewidth] Q[l,m,0.12\linewidth] Q[l,m,0.12\linewidth]},
+  colspec = {Q[l,m,0.11\linewidth] Q[l,m,0.14\linewidth] Q[l,m,0.12\linewidth] Q[l,m,0.07\linewidth] Q[l,m,0.22\linewidth] Q[l,m,0.13\linewidth] Q[l,m,0.15\linewidth]},
   row{1} = {font=\bfseries},
   hline{1,2,Z} = {0.8pt},
   cells = {font=\small},
   column{1} = {font=\footnotesize},
 }
 
-Reference & Platform & Region & Primers & Reads & Avg. depth (Original/ Retained) \\
-Artacho2024 & Illumina MiSeq & V1-V3 & 341 F; 805 R & Paired-end & (15,3674.6/ \tbd) \\
-DAmico2019 & Illumina MiSeq & V3-V4 & 341 F; 785 R & Single-end pre-merged & (23,431.2/ \tbd) \\
-Fujimoto2024 & Illumina MiSeq & V3-V4 & 341 F; 785 R & Paired-end & (105,943.9/ \tbd) \\
-Ingham2019 & Roche 454 & V4-V5 &  519 F; 926 R & Single-end pyro & (8,141.5/ \tbd) \\
-Jarosch2023 & Ion Torrent & V1-V3 & S-D-Bact-0008-c-S-20 F; S-D-Bact-0517-a-A-18 R & Single-end pyro & (61,285.5/ \tbd) \\
-Liu2017 & Illumina MiSeq & V4 & 534 F; 806 R & Single-end & (288,174.7/ \tbd) \\
-Orberg2024 & \tbd & \tbd & \tbd & \tbd & (\tbd/ \tbd) \\
-Spindelboeck2021 & Ion Torrent  & V4 & 515-S3 F; 806-S2 R & Single-end pyro  & (91,788.4/ \tbd) \\
-Vallet2023 & Illumina MiSeq & V3-V4 & 343 F; 800R & Paired-end & (52,013.6/ \tbd) \\
+Reference & Cohort & Platform & Region & Primers & Reads & Avg. depth (Original/ Retained) \\
+Artacho2024 & 105 people; 172 samples & Illumina MiSeq & V3-V4 & Bakt\_341F; Bakt\_805R & Paired-end & (153,674.6/ 64,542.8) \\
+DAmico2019 & 20 people; 104 samples & Illumina MiSeq & V3-V4 & Bakt\_341F; Bakt\_805R & Single-end pre-merged & (23,431.2/ 16,778.8) \\
+Fujimoto2024 & 45 people; 315 samples & Illumina MiSeq & V3-V4 & Bakt\_341F; Bakt\_805R & Paired-end & (105,943.9/ 72,531.8) \\
+Ingham2019 & 30 people; 97 samples & Roche 454 & V4-V5 & U519F; 926r & Single-end pyro & (8,141.5/ 4,590.4) \\
+Jarosch2023 & 39 people; 53 samples & Ion Torrent & V1-V3 & 27F; 534R & Single-end pyro & (61,285.5/ 40,369.7) \\
+Liu2017 & 79 people; 79 samples & Illumina MiSeq & V4 & U515F; 806R & Single-end & (288,174.7/ 264,302.9) \\
+Orberg2024 & 74 people; 269 samples & Ion Torrent & V1-V3 & 27F; 534R & Single-end pyro & (42,751.7/ 29,408.2) \\
+Spindelboeck2021 & 16 people; 206 samples & Ion Torrent  & V4 & 533F; E806R & Single-end pyro  & (91,788.5/ 54,688.5) \\
+Vallet2023 & 55 people; 118 samples & Illumina MiSeq & V3-V4 & U341F; 802R & Paired-end & (52,013.6/ 30,846.5) \\
 \end{tblr}
 \vspace{2pt}
 \begin{flushleft}
 \footnotesize \textit{Platform: sequencing platform (e.g.\ Illumina MiSeq, 454
 pyrosequencing). Region: 16S hypervariable region targeted (e.g.\ V4, V3--V4).
 Reads: paired-end or single-end. Avg.\ depth: mean reads per sample after
-demultiplexing (original) and after trimming and denoising (retained).}
+demultiplexing (original) and after trimming, denoising and closed-reference
+mapping (retained). Cohort: participants as reported in
+Table~\ref{tab:study_summary}, and samples carried through sequence processing; donor
+samples are included for Liu2017 and Spindelboeck2021. Primers: unified
+common names as indexed in probeBase \cite{Greuter2016}, which follows the systematic
+nomenclature of Alm et al.\ \cite{Alm1996} as applied to general 16S primers by
+Klindworth et al.\ \cite{Klindworth2013}. The systematic designation and the exact
+sequence trimmed for each study are given in the per-study processing notes
+(Supplement~\ref{sup:processing}).}
 \end{flushleft}
 \end{table}
