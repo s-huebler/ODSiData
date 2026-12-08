@@ -1693,3 +1693,132 @@ MAC, 9 PTCy / 22 CyA/MTX / 3 CyA/MMF / 1 CyA/Bortezomib).
   resolution lives in `Parsing_metada.qmd`.
 - Per-study sheet `Jarosch`: fill `harmonized_name` /
   `harmonized_values` for the sources above.
+
+## 2026-12-07 — Spindelboeck outcomes and covariates (C3)
+
+**Decision.** `harmonize_spindelboeck()` now fills every outcome and
+covariate target column the Spindelboeck TSV supplies. GVHD columns
+follow the 2026-12-07 "unambiguous-parts-only" decision in
+`Merging/CLAUDE.md`. `bloodstream_infection` is **left NA** for now; a
+patient-level mapping draft is on the Spindelboeck prompt, awaiting
+Sophie's approval before it is implemented. Everything the TSV does
+not record is NA by design.
+
+### Per-study rules
+
+| Variable | Rule | Source columns |
+|---|---|---|
+| `agvhd` | `"1"` for every recipient (steroid-refractory intestinal aGVHD case series; 10 recipients, 178 samples). | — |
+| `agvhd_day_rel_transplant` | `GVHD_Onset_Day`. | `GVHD_Onset_Day` |
+| `agvhd_grade` | NA for every row (`GVHD_Onset_Grade` is the highest single-organ stage at onset, not an overall grade; only overall grade printed anywhere is IV at the first FMT). Sophie will fill in `Merging_Metadata.qmd`. | — |
+| `gut_gvhd` | `"1"` for every recipient. | — |
+| `gut_gvhd_stage` | NA (`gut_gvhd_grade` is the lower GI stage at the first FMT, not at onset). Sophie. | — |
+| `gut_gvhd_day_rel_transplant` | NA (`lower_gut_gvhd_day` ignores upper-gut onset, e.g. patient C upper-gut day 19 vs lower-gut day 22; and "gut" harmonizes upper + lower GI per the Liu convention). Sophie. | — |
+| Skin and liver triples | NA (`GVHD_Onset_Organ` only names organs at onset, so absence is not a documented negative). Sophie. | — |
+| `cgvhd` triple | Not recorded -> NA. | — |
+| `death` | Source `death` (8 deceased, 2 survivors G and H). | `death` |
+| `death_day_rel_transplant` | `death_day` masked to `death == 1`. | `death_day` |
+| `death_date` | NA (no calendar dates in the TSV). | — |
+| `cause_of_death` | Clean short clinical labels in the source; mapped to standardized forms: `Adenovirus MOF` -> "adenovirus multi-organ failure"; `cerebral infarction` -> "cerebral infarction"; `GVHD` -> "graft-versus-host disease"; `septicemia` -> "sepsis". | `cause_of_death` |
+| `end_observation_reason` / `end_observation_day_rel_transplant` | 8 deceased: `"death"` at `death_day`. Survivors G (day 305, last stool `aGvHD_d123-post-FMT5`) and H (day 594, last stool `aGvHD_d69-post-FMT5`): `"last observation"`. Both are conservative lower bounds; true follow-up ran through 2019-12-31 (Methods), and Fig. 2a shows censoring ticks at ~545 and ~614 days after the first FMT, but those cannot be assigned to G or H. | `death`, `death_day`, (patient IDs G and H) |
+| `gvhd_prophylaxis` / `gvhd_prophylaxis_cni` | `CsA, MMF` -> `cni-mmf` / cyclosporine (8 patients); `CsA, MTX` -> `cni-mtx` / cyclosporine (G); patient E (source `Cyclo, CsA, MMF; Cyclo, Tacrolimus, MMF`, two regimens for two allogeneic HSCTs, day 0 is the second HSCT) -> `cni-mmf-ptcy` / tacrolimus from the second regimen. Match-on-"Tacrolimus" captures patient E only. | `GVHD prophylaxis` |
+| `relapse` triple | Not recorded -> NA. | — |
+| `transplant_type` | Not in the TSV (`Donor match` is HLA matching, not graft type) -> NA for every recipient; donor rows "none" via to_schema (already set at C2). | — |
+| `conditioning_intensity` / `conditioning_regimen` / `conditioning_tbi` / `conditioning_serotherapy` | Not recorded -> NA. | — |
+| `anc_engraftment` / `platelet_engraftment` (+ days) | Not recorded -> NA. | — |
+| `mucositis`, `bronchiolitis_obliterans`, `nutrition` | Not recorded -> NA. | — |
+| `bloodstream_infection` | **Pending Sophie approval 2026-12-07.** Draft mapping from the free-text `Infection` column (patient-level, one string per patient; Liu's "bloodstream site must be named" precedent): A **1** (Bacteremia + CRBSI + Neutropenic sepsis with organisms), B 0, C 0, D 0, E 0 (viremia / respiratory; Liu precedent), F 0, G 0 (`none` after qmd fix), H 0, I **1** (named Bacteremia), J 0. Totals 2 BSI / 8 non-BSI. **Not emitted** until approved; harmonizer currently returns NA for every row. Log that `Infection` only covers events after the first FMT (not HSCT → FMT1). | `Infection` |
+
+### Judgement calls logged
+
+- **Patient E second-HSCT evidence (2026-12-03, re-logged here).** Supp.
+  Table 1 lists two stem cell donors ("1. female HID; 2. male HID") and
+  two GVHD prophylaxis regimens ("1. Cyclo, CsA, MMF; 2. Cyclo,
+  Tacrolimus, MMF") for E. In Supp. Fig. 2, E's tacrolimus and MMF start
+  about day +5 with no cyclosporine — the second regimen. Every E day
+  is relative to the second HSCT. The paper never states this in
+  words. Captured in the harmonizer: patient E's prophylaxis string
+  contains "Tacrolimus", the match drives `cni-mmf-ptcy` (Cyclo = PTCy)
+  with CNI tacrolimus; days are used as recorded in the TSV.
+- **FMT-day corrections live in `Parsing_metadata.qmd`.** Supp. Table 1
+  days win where printed; Supp. Fig. 2 only for intermediate FMTs the
+  table omits. `patient_fmts` in the qmd corrected (2026-12-03):
+  E FMT2 60 -> 66; H FMT5 518 -> 525; J FMT2 111 -> 109; I whole
+  series +14 (35/42/49/55/65). Affects 34 patient samples. The TSV
+  carries the corrected days when Sophie re-runs the qmd; until then
+  this harmonizer uses whatever the current TSV carries.
+- **Donor-row rule (unchanged from C2).** 28 donor runs (14 specimens
+  in duplicate). Linked donors key on `<Patient>-donor-<fmt_cycle>`;
+  unlinked (cases 40, 50) on `donor-1` / `donor-2`. Recipient
+  covariates and outcomes NA, `disease` and `transplant_type` "none",
+  `sample_day_rel_transplant` NA, `timepoint` "pre-conditioning".
+  The TSV already carries NA for sex / age / diagnosis / Infection /
+  death on donor rows; the harmonizer's donor masks keep that intact.
+- **"last observation" lower bound.** G day 305 and H day 594 are each
+  patient's last stool sample day, not the true censoring date. True
+  follow-up ran through 2019-12-31 (Methods), and Fig. 2a shows
+  censoring ticks at ~545 and ~614 days after the first FMT — but
+  those cannot be assigned to G or H from the paper.
+- **Earlier discharge days discarded.** G day 215 and H day 564 are
+  hospital discharge dates from the "Clinical response" cell in Supp.
+  Table 1, not end of follow-up; both patients have later stool
+  samples in the TSV.
+- **`cause_of_death` normalization.** The 4 distinct source values are
+  short clean clinical labels; mapped per the per-study rules above
+  (GVHD -> graft-versus-host disease; septicemia -> sepsis; MOF ->
+  multi-organ failure). No further judgement needed.
+- **`bloodstream_infection` NOT emitted today.** Draft mapping above
+  is pending Sophie approval; harmonizer returns NA. `Infection`
+  window starts at FMT1 (not HSCT), so infections between HSCT and
+  FMT1 are not captured.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the nine real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 384 checks** (362 before; 22 new covering donor-row
+NAs, the unambiguous GVHD parts, the left-NA GVHD columns, death /
+cause_of_death / end_observation incl. G/H last-observation days,
+gvhd_prophylaxis + CNI incl. patient E, and the NA-by-design
+columns incl. BSI pending approval).
+
+Per-patient summary:
+
+```
+10 recipients; agvhd and gut_gvhd 1 for every sample; 8 deceased
+(177 / 148 / 119 / 173 / 99 / 362 / 91 / 165 days) with
+cause_of_death = graft-versus-host disease (5) / adenovirus
+multi-organ failure (1) / cerebral infarction (1) / sepsis (1);
+2 survivors (G day 305, H day 594) reason "last observation";
+gvhd_prophylaxis cni-mmf 8 / cni-mtx 1 (G) / cni-mmf-ptcy 1 (E);
+cyclosporine 9 / tacrolimus 1 (E).
+```
+
+**Workbook edits still owed.**
+
+- `Value_Map` (Spindelboeck):
+  - `GVHD_Onset_Day` -> agvhd_day_rel_transplant.
+  - `death` / `death_day` -> death / death_day_rel_transplant.
+  - `cause_of_death`: GVHD -> graft-versus-host disease; septicemia ->
+    sepsis; Adenovirus MOF -> adenovirus multi-organ failure;
+    cerebral infarction -> cerebral infarction.
+  - `GVHD prophylaxis`: CsA, MMF -> cni-mmf / cyclosporine; CsA, MTX ->
+    cni-mtx / cyclosporine; Cyclo, CsA, MMF; Cyclo, Tacrolimus, MMF
+    (patient E) -> cni-mmf-ptcy / tacrolimus.
+  - End-of-observation rules per patient: 8 deceased "death" at
+    death_day; G 305 "last observation"; H 594 "last observation".
+- `Harmonization_Summary` (Spindelboeck):
+  - GVHD block: "every recipient is 1; only `agvhd_day_rel_transplant`
+    filled from `GVHD_Onset_Day`; `agvhd_grade`, `gut_gvhd_stage`,
+    `gut_gvhd_day_rel_transplant` and the skin / liver triples are
+    left NA for Sophie in `Merging_Metadata.qmd` because the source
+    columns either refer to onset-only organs, first-FMT grades, or
+    lower-gut only." Add the patient C upper-gut vs lower-gut example.
+  - End-of-observation: 8 deaths; G and H "last observation"
+    (conservative lower bound; true follow-up ran to 2019-12-31).
+  - `transplant_type`, all four conditioning columns, engraftment
+    columns, mucositis / BOS / nutrition: not recorded -> NA.
+  - `bloodstream_infection`: PENDING Sophie approval (2026-12-07
+    draft); NA for now.
+- Per-study sheet `Spindelboeck`: fill `harmonized_name` /
+  `harmonized_values` for the sources above.

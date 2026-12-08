@@ -2112,6 +2112,164 @@ if (!all(file.exists(full))) {
   print(as.data.frame(dplyr::count(mapped_pat_md, conditioning_regimen,
                                     name = "n")),
         row.names = FALSE)
+
+  # ==========================================================================
+  # Spindelboeck outcomes and covariates (C3 2026-12-07).
+  # ==========================================================================
+  cat("\n=== Part 2e: Spindelboeck outcomes and covariates ===\n")
+
+  sp_rec_mask <- raw$spindelboeck$sample_type == "patient"
+  sp_rec_raw <- raw$spindelboeck[sp_rec_mask, ]
+  sp_rec_md  <- spin[sp_rec_mask, ]
+  # Patient-level view (recipients only; 10 patients)
+  sp_pat_raw <- sp_rec_raw[!duplicated(sp_rec_raw$Patient), ]
+  sp_pat_md  <- sp_rec_md[!duplicated(sp_rec_md$person), ]
+
+  # --- Donor rows: all recipient columns NA --------------------------------
+  check("Spindelboeck donor rows: all recipient outcome columns NA",
+        {
+          d <- spin[spin$sample_source == "donor", ]
+          all(is.na(d$agvhd)) && all(is.na(d$agvhd_grade)) &&
+            all(is.na(d$agvhd_day_rel_transplant)) &&
+            all(is.na(d$gut_gvhd)) && all(is.na(d$death)) &&
+            all(is.na(d$relapse)) && all(is.na(d$end_observation_reason)) &&
+            all(is.na(d$gvhd_prophylaxis)) &&
+            all(is.na(d$gvhd_prophylaxis_cni)) &&
+            all(is.na(d$cause_of_death))
+        })
+
+  # --- GVHD: unambiguous parts only (decided 2026-12-07) -------------------
+  check("Spindelboeck agvhd and gut_gvhd are 1 for every recipient row",
+        all(sp_rec_md$agvhd == "1") &&
+          all(sp_rec_md$gut_gvhd == "1"))
+  check("Spindelboeck agvhd_day_rel_transplant = GVHD_Onset_Day for every recipient",
+        identical(as.numeric(sp_rec_md$agvhd_day_rel_transplant),
+                  as.numeric(sp_rec_raw$GVHD_Onset_Day)))
+
+  # --- Left NA for Sophie in Merging_Metadata.qmd --------------------------
+  check("Spindelboeck agvhd_grade is NA for every row (GVHD_Onset_Grade is single-organ, not overall)",
+        all(is.na(spin$agvhd_grade)))
+  check("Spindelboeck gut_gvhd_stage is NA for every row (gut_gvhd_grade is at first FMT, not onset)",
+        all(is.na(spin$gut_gvhd_stage)))
+  check("Spindelboeck gut_gvhd_day_rel_transplant is NA (lower_gut_gvhd_day ignores upper-gut onset)",
+        all(is.na(spin$gut_gvhd_day_rel_transplant)))
+  check("Spindelboeck skin / liver triples are NA (GVHD_Onset_Organ at onset only)",
+        all(is.na(spin$skin_gvhd)) && all(is.na(spin$skin_gvhd_stage)) &&
+          all(is.na(spin$skin_gvhd_day_rel_transplant)) &&
+          all(is.na(spin$liver_gvhd)) && all(is.na(spin$liver_gvhd_stage)) &&
+          all(is.na(spin$liver_gvhd_day_rel_transplant)))
+  check("Spindelboeck cgvhd triple and relapse triple are NA (not recorded)",
+        all(is.na(spin$cgvhd)) && all(is.na(spin$cgvhd_stage)) &&
+          all(is.na(spin$cgvhd_day_rel_transplant)) &&
+          all(is.na(spin$relapse)) &&
+          all(is.na(spin$relapse_day_rel_transplant)))
+
+  # --- Death / cause_of_death / end of observation -------------------------
+  check("Spindelboeck death reproduces source death (8 deceased, 2 survivors G and H)",
+        {
+          identical(sp_pat_md$death, as.character(sp_pat_raw$death)) &&
+            sum(sp_pat_md$death == "1") == 8L &&
+            sum(sp_pat_md$death == "0") == 2L
+        })
+  check("Spindelboeck death_day_rel_transplant = death_day where death == 1 (and masked otherwise)",
+        {
+          deceased <- sp_pat_md$death == "1"
+          identical(as.numeric(sp_pat_md$death_day_rel_transplant[deceased]),
+                    as.numeric(sp_pat_raw$death_day[deceased])) &&
+            all(is.na(sp_pat_md$death_day_rel_transplant[!deceased]))
+        })
+  check("Spindelboeck death_date NA for every row (no calendar dates)",
+        all(is.na(spin$death_date)))
+  check("Spindelboeck cause_of_death: GVHD -> graft-versus-host disease; septicemia -> sepsis; MOF expansion",
+        {
+          lookup <- c(
+            `Adenovirus MOF`     = "adenovirus multi-organ failure",
+            `cerebral infarction` = "cerebral infarction",
+            GVHD                 = "graft-versus-host disease",
+            septicemia           = "sepsis"
+          )
+          expected <- unname(lookup[sp_pat_raw$cause_of_death])
+          # Patients with NA source cause remain NA; the 8 deceased all have a source.
+          identical(sp_pat_md$cause_of_death, expected)
+        })
+  check("Spindelboeck end_observation: 8 deaths + G 'last observation' at 305 + H at 594",
+        {
+          tab <- table(sp_pat_md$end_observation_reason, useNA = "ifany")
+          as.integer(tab["death"]) == 8L &&
+            as.integer(tab["last observation"]) == 2L &&
+            all(sp_pat_md$end_observation_reason[sp_pat_raw$Patient == "G"] ==
+                  "last observation") &&
+            all(as.numeric(sp_pat_md$end_observation_day_rel_transplant[
+              sp_pat_raw$Patient == "G"]) == 305) &&
+            all(sp_pat_md$end_observation_reason[sp_pat_raw$Patient == "H"] ==
+                  "last observation") &&
+            all(as.numeric(sp_pat_md$end_observation_day_rel_transplant[
+              sp_pat_raw$Patient == "H"]) == 594)
+        })
+  check("Spindelboeck deaths have end_observation_day == death_day",
+        {
+          deceased <- sp_pat_md$death == "1"
+          identical(
+            as.numeric(sp_pat_md$end_observation_day_rel_transplant[deceased]),
+            as.numeric(sp_pat_raw$death_day[deceased])
+          )
+        })
+
+  # --- gvhd_prophylaxis + CNI ---------------------------------------------
+  check("Spindelboeck gvhd_prophylaxis: 8 cni-mmf, 1 cni-mtx (G), 1 cni-mmf-ptcy (E)",
+        {
+          tab <- table(sp_pat_md$gvhd_prophylaxis)
+          as.integer(tab["cni-mmf"]) == 8L &&
+            as.integer(tab["cni-mtx"]) == 1L &&
+            as.integer(tab["cni-mmf-ptcy"]) == 1L
+        })
+  check("Spindelboeck patient E: cni-mmf-ptcy / tacrolimus (second HSCT)",
+        {
+          e <- sp_pat_md[sp_pat_raw$Patient == "E", ]
+          e$gvhd_prophylaxis == "cni-mmf-ptcy" &&
+            e$gvhd_prophylaxis_cni == "tacrolimus"
+        })
+  check("Spindelboeck G: cni-mtx / cyclosporine",
+        {
+          g <- sp_pat_md[sp_pat_raw$Patient == "G", ]
+          g$gvhd_prophylaxis == "cni-mtx" && g$gvhd_prophylaxis_cni == "cyclosporine"
+        })
+  check("Spindelboeck non-E patients: CNI cyclosporine",
+        {
+          non_e <- sp_pat_raw$Patient != "E"
+          all(sp_pat_md$gvhd_prophylaxis_cni[non_e] == "cyclosporine")
+        })
+
+  # --- Not recorded -> NA --------------------------------------------------
+  check("Spindelboeck transplant_type is NA for every recipient row (no stem cell source column)",
+        all(is.na(sp_rec_md$transplant_type)))
+  check("Spindelboeck conditioning_* NA for every row (not in source)",
+        {
+          all(is.na(spin$conditioning_intensity)) &&
+            all(is.na(spin$conditioning_regimen)) &&
+            all(is.na(spin$conditioning_tbi)) &&
+            all(is.na(spin$conditioning_serotherapy))
+        })
+  check("Spindelboeck engraftment, mucositis, BOS, nutrition all NA",
+        {
+          all(is.na(spin$anc_engraftment)) &&
+            all(is.na(spin$anc_engraftment_day_rel_transplant)) &&
+            all(is.na(spin$platelet_engraftment)) &&
+            all(is.na(spin$platelet_engraftment_day_rel_transplant)) &&
+            all(is.na(spin$mucositis)) &&
+            all(is.na(spin$bronchiolitis_obliterans)) &&
+            all(is.na(spin$nutrition))
+        })
+  check("Spindelboeck bloodstream_infection NA for every row (mapping pending Sophie approval)",
+        all(is.na(spin$bloodstream_infection)))
+
+  cat("\n  --- Spindelboeck per-patient outcome summary ---\n")
+  show_cols <- c("person", "sex", "age", "disease", "gvhd_prophylaxis",
+                 "gvhd_prophylaxis_cni", "agvhd", "agvhd_day_rel_transplant",
+                 "gut_gvhd", "death", "death_day_rel_transplant",
+                 "cause_of_death", "end_observation_reason",
+                 "end_observation_day_rel_transplant")
+  print(as.data.frame(sp_pat_md[, show_cols]), row.names = FALSE)
 }
 
 cat(sprintf("\n%s (%d failure%s)\n",

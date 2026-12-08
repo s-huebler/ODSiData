@@ -54,8 +54,8 @@ one at a time, never in parallel.
 | B. Jarosch mapping contract + dummy mapping | qmd written 12-04, Sophie to run | n/a | n/a |
 | C1. Labels, prefixes, palette, crosswalk wiring | done (12-07) | done (12-07) | done (12-07) |
 | C2. Core identity + timing columns | done (12-07) | done (12-07) | done (12-07) |
-| C3. Variable families (see list below) | done (12-07) | done (12-07) | todo |
-| C4. Tests extended to nine cohorts, passing | done (12-07) | done (12-07) | done for C1+C2 (12-07); family tests still to add at C3 |
+| C3. Variable families (see list below) | done (12-07) | done (12-07) | done (12-07; BSI mapping drafted, pending Sophie approval) |
+| C4. Tests extended to nine cohorts, passing | done (12-07) | done (12-07) | done (12-07) |
 | C5. End-of-round workbook batch + clear log | shared: todo | | |
 | C6. Re-run `Merging_Metadata.qmd` | shared: blocked on real Jarosch mapping | | |
 
@@ -301,6 +301,18 @@ Supplementary Fig. 2 (in `Manuscript/sj-doc-2-...doc`, also via the
   window starts at the first FMT, not at HSCT, so infections between HSCT
   and FMT are not captured; log this. Patient G ("-" in the source) is now
   `"none"` in the TSV (qmd fix 2026-12-04), so G's BSI = 0, not NA.
+- **GVHD outcomes (decided with Sophie 2026-12-07).** The harmonizer
+  fills only the unambiguous parts. `agvhd = 1` and `gut_gvhd = 1` for
+  every patient (steroid-refractory intestinal aGVHD case series);
+  `agvhd_day_rel_transplant = GVHD_Onset_Day`. Left NA for Sophie to
+  handle in `Merging_Metadata.qmd`: `agvhd_grade` (`GVHD_Onset_Grade`
+  is the highest single-organ stage at onset, and the only overall
+  grade is IV at the first FMT), `gut_gvhd_stage` (`gut_gvhd_grade`
+  is the lower GI stage at the first FMT), `gut_gvhd_day_rel_transplant`
+  (`lower_gut_gvhd_day` ignores upper-gut onset, e.g. patient C upper
+  gut day 19 vs lower gut 22), and the skin and liver triples
+  (`GVHD_Onset_Organ` only names organs at onset, so absence is not a
+  documented negative). `cgvhd` and `relapse` are not recorded -> NA.
 
 ### Jarosch outcome and covariate coding (review with Sophie started 2026-12-03)
 

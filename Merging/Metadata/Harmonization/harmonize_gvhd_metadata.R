@@ -2032,6 +2032,108 @@ harmonize_spindelboeck <- function(df, person_crosswalk) {
   # which is what we want.
   sex_spindel <- harmonize_sex(df[["sex"]])
 
+  # ---------- GVHD outcomes (C3 2026-12-07) --------------------------------
+  # Decided with Sophie 2026-12-07: the harmonizer fills only the
+  # unambiguous parts. Every recipient is a steroid-refractory intestinal
+  # aGVHD case, so agvhd = 1 and gut_gvhd = 1 for every recipient, and
+  # agvhd_day_rel_transplant = GVHD_Onset_Day.
+  #
+  # Left NA, for Sophie to handle in Merging_Metadata.qmd:
+  #   - agvhd_grade: GVHD_Onset_Grade is the highest single-organ stage at
+  #     onset, not an overall grade, and the only overall grade printed in
+  #     Supp. Table 1 is IV at the first FMT (not at onset).
+  #   - gut_gvhd_stage: gut_gvhd_grade is the lower GI stage at the FIRST
+  #     FMT, not at onset, and Supp. Table 1's text calls it "aGVHD GI
+  #     stage at FMT".
+  #   - gut_gvhd_day_rel_transplant: lower_gut_gvhd_day ignores upper-gut
+  #     onset -- e.g. patient C has upper-gut onset day 19 vs lower-gut
+  #     day 22, and "gut" harmonizes upper + lower per the Liu
+  #     convention.
+  #   - Skin and liver triples: GVHD_Onset_Organ only names organs at
+  #     onset, so absence is not a documented negative.
+  # Not recorded -> NA: cgvhd triple, relapse triple.
+  agvhd_sp   <- if_else(is_donor, NA_character_, "1")
+  agvhd_day_sp <- if_else(is_donor, NA_real_,
+                           as_num(df[["GVHD_Onset_Day"]]))
+  gut_gvhd_sp <- if_else(is_donor, NA_character_, "1")
+
+  # ---------- Death, cause_of_death, end of observation --------------------
+  # Death from source `death` / `death_day` (patient-level; 8 deceased,
+  # 2 survivors G and H). death_date NA (no calendar dates).
+  death_src <- as_num(df[["death"]])
+  death_day_src <- as_num(df[["death_day"]])
+  death_event <- if_else(is_donor, NA, death_src == 1)
+  death_day_out <- if_else(!is_donor & death_src == 1,
+                            death_day_src, NA_real_)
+  # cause_of_death values in the source (patient level): "Adenovirus MOF",
+  # "cerebral infarction", "GVHD", "septicemia". Short clean clinical
+  # labels; mapped to standardized forms (MOF -> multi-organ failure;
+  # GVHD -> graft-versus-host disease; septicemia -> sepsis).
+  cod_src <- clean_chr(df[["cause_of_death"]])
+  cause_of_death_spindel <- case_when(
+    is_donor                        ~ NA_character_,
+    cod_src == "Adenovirus MOF"     ~ "adenovirus multi-organ failure",
+    cod_src == "cerebral infarction" ~ "cerebral infarction",
+    cod_src == "GVHD"               ~ "graft-versus-host disease",
+    cod_src == "septicemia"         ~ "sepsis",
+    TRUE                             ~ NA_character_
+  )
+  # End of observation (decided with Sophie 2026-12-04). Deaths: "death"
+  # at death_day. Survivors G and H use their last stool sample as last
+  # observation: G day 305 (aGvHD_d123-post-FMT5), H day 594
+  # (aGvHD_d69-post-FMT5), reason "last observation". The earlier
+  # discharge days (G 215, H 564) were a hospital discharge from the
+  # Clinical response cell, not end of follow-up. True follow-up is
+  # longer (Methods censoring 2019-12-31; Fig. 2a ticks at ~545 and
+  # ~614 days after the first FMT, but not assignable to G or H), so
+  # these are conservative lower bounds; see log.
+  patient_id <- clean_chr(df[["Patient"]])
+  end_obs_reason_spindel <- case_when(
+    is_donor                        ~ NA_character_,
+    death_src == 1                  ~ "death",
+    !is_donor & patient_id %in% c("G", "H") ~ "last observation",
+    TRUE                             ~ NA_character_
+  )
+  end_obs_day_spindel <- case_when(
+    is_donor                        ~ NA_real_,
+    death_src == 1                  ~ death_day_src,
+    !is_donor & patient_id == "G"   ~ 305,
+    !is_donor & patient_id == "H"   ~ 594,
+    TRUE                             ~ NA_real_
+  )
+
+  # ---------- GVHD prophylaxis ---------------------------------------------
+  # `CsA, MMF` -> cni-mmf (8 patients), CNI cyclosporine.
+  # `CsA, MTX` -> cni-mtx (1 patient, G), CNI cyclosporine.
+  # Patient E: source string is `Cyclo, CsA, MMF; Cyclo, Tacrolimus, MMF`
+  # -- two regimens separated by ";" for E's two allogeneic HSCTs. Day 0 is
+  # the second HSCT (decided 2026-12-03 with Sophie), so E's transplant-
+  # specific covariates come from the second regimen (Cyclo + Tacrolimus
+  # + MMF) -> cni-mmf-ptcy with CNI tacrolimus. Match on the fact that the
+  # string contains "Tacrolimus" (patient E only).
+  proph_src <- clean_chr(df[["GVHD prophylaxis"]])
+  gvhd_prophylaxis_spindel <- case_when(
+    is_donor                              ~ NA_character_,
+    is.na(proph_src)                      ~ NA_character_,
+    str_detect(proph_src, "Tacrolimus")   ~ "cni-mmf-ptcy",
+    proph_src == "CsA, MMF"               ~ "cni-mmf",
+    proph_src == "CsA, MTX"               ~ "cni-mtx",
+    TRUE                                   ~ NA_character_
+  )
+  gvhd_prophylaxis_cni_spindel <- case_when(
+    is_donor                                              ~ NA_character_,
+    gvhd_prophylaxis_spindel == "cni-mmf-ptcy"            ~ "tacrolimus",
+    gvhd_prophylaxis_spindel %in% c("cni-mmf", "cni-mtx") ~ "cyclosporine",
+    TRUE                                                   ~ NA_character_
+  )
+
+  # ---------- Not recorded -> NA ------------------------------------------
+  # The Spindelboek TSV has no stem cell source, conditioning, engraftment,
+  # nutrition, mucositis, or bronchiolitis_obliterans columns, so all those
+  # target columns stay NA via to_schema(). bloodstream_infection: the
+  # Infection column is free text and the mapping is pending Sophie's
+  # approval (2026-12-07 draft presented; not implemented until approved).
+
   out <- df %>%
     transmute(
       `sample-id` = as.character(.data[["sample-id"]]),
@@ -2044,7 +2146,17 @@ harmonize_spindelboeck <- function(df, person_crosswalk) {
       age = as_num(.data[["age"]]),
       disease = harmonize_disease(disease_source_key_for(df, "spindelboeck"),
                                    "spindelboeck", donor = is_donor),
-      sample_day_rel_transplant = sample_day_spindel
+      sample_day_rel_transplant = sample_day_spindel,
+      gvhd_prophylaxis = gvhd_prophylaxis_spindel,
+      gvhd_prophylaxis_cni = gvhd_prophylaxis_cni_spindel,
+      agvhd = agvhd_sp,
+      agvhd_day_rel_transplant = agvhd_day_sp,
+      gut_gvhd = gut_gvhd_sp,
+      death = harmonize_binary(death_event),
+      cause_of_death = cause_of_death_spindel,
+      death_day_rel_transplant = death_day_out,
+      end_observation_reason = end_obs_reason_spindel,
+      end_observation_day_rel_transplant = end_obs_day_spindel
     ) %>%
     to_schema()
 
