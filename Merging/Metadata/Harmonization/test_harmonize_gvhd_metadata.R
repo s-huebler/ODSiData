@@ -167,6 +167,28 @@ check("jarosch_person_key is Patient with NA preserved",
         c("Patient 56", NA, "Patient 60")
       ))
 
+# Jarosch regimen tokenizer (mapping-agnostic unit tests).
+check("jarosch_tokenize_regimen expands FBM / FTM / FLAMSA per Table S1",
+      identical(
+        jarosch_tokenize_regimen(c("FBM", "FTM", "FLAMSA/Treo/Flud")),
+        c("bcnu/flu/mel", "flu/mel/thio", "amsa/arac/flu/treo")
+      ))
+check("jarosch_tokenize_regimen strips TBI and dose annotations",
+      identical(
+        jarosch_tokenize_regimen(c("TBI (8 Gy)/Flud", "TBI (12 Gy)/Flud",
+                                   "TBI/CY2", "TBI/VP16")),
+        c("flu", "flu", "cy", "eto")
+      ))
+check("jarosch_tokenize_regimen maps Thio / Bu / Flu / Treo per-token",
+      identical(
+        jarosch_tokenize_regimen(c("Thio/Bu/Flu", "Thio/Treo/Flud",
+                                   "Treo/Flud")),
+        c("bu/flu/thio", "flu/thio/treo", "flu/treo")
+      ))
+check("jarosch_tokenize_regimen NA stays NA",
+      identical(jarosch_tokenize_regimen(c(NA_character_, "")),
+                c(NA_character_, NA_character_)))
+
 # =============================================================================
 # Part 2: end-to-end against the real metadata
 # =============================================================================
@@ -1866,6 +1888,230 @@ if (!all(file.exists(full))) {
     relapses   = sum(relapse == "1"),
     trm        = sum(cause_of_death == "transplant-related mortality",
                       na.rm = TRUE)))
+
+  # ==========================================================================
+  # Jarosch outcomes and covariates (C3 2026-12-07).
+  #
+  # Mapping-agnostic block: cross-tabs against the biopsy-table patient table
+  # (jarosch_clinical_16s.tsv aggregated to patient level). These counts are
+  # fixed on 39 patients and must not depend on which patients got a
+  # stool-to-run assignment under the DUMMY mapping.
+  #
+  # Mapping-dependent block (clearly labelled): counts and shapes of the
+  # harmonized output, which depend on the 35 patients that happen to be
+  # represented in the current DUMMY mapping.
+  # ==========================================================================
+  cat("\n=== Part 2d: Jarosch outcomes and covariates (mapping-agnostic) ===\n")
+
+  # Patient-level aggregation of the biopsy table.
+  jaro_clin <- read_tsv("Jarosch2023/Metadata/jarosch_clinical_16s.tsv",
+                        show_col_types = FALSE, name_repair = "minimal")
+  jaro_pat <- jaro_clin %>%
+    group_by(Patient) %>%
+    summarise(
+      gi_max          = suppressWarnings(max(as.numeric(`clinical GvHD GI`),
+                                             na.rm = TRUE)),
+      total_max       = suppressWarnings(max(as.numeric(`clinical GvHD total`),
+                                             na.rm = TRUE)),
+      first_onset_day = suppressWarnings(min(
+        as.numeric(`d after aHSCT`[`Bx Timepoint` == "Onset"]), na.rm = TRUE)),
+      tx_source       = dplyr::first(`Stem cell source`),
+      intensity       = dplyr::first(Intensity),
+      conditioning    = dplyr::first(Conditioning),
+      prophylaxis     = dplyr::first(`GvHD prophylaxis`),
+      gender          = dplyr::first(gender),
+      .groups = "drop"
+    ) %>%
+    dplyr::mutate(
+      first_onset_day = ifelse(is.infinite(first_onset_day), NA_real_,
+                                first_onset_day),
+      gi_max    = ifelse(is.infinite(gi_max),    NA_real_, gi_max),
+      total_max = ifelse(is.infinite(total_max), NA_real_, total_max)
+    )
+
+  check("Jarosch biopsy table has 39 patients",
+        nrow(jaro_pat) == 39L)
+  check("Jarosch gut_gvhd at patient level: 28 yes / 11 no",
+        {
+          sum(jaro_pat$gi_max > 0) == 28L &&
+            sum(jaro_pat$gi_max == 0) == 11L
+        })
+  check("Jarosch agvhd at patient level: 31 yes / 8 no",
+        {
+          sum(jaro_pat$total_max > 0) == 31L &&
+            sum(jaro_pat$total_max == 0) == 8L
+        })
+  check("Jarosch first_onset_bx_day present in 15 gut_gvhd and 17 agvhd patients",
+        {
+          sum(jaro_pat$gi_max    > 0 & !is.na(jaro_pat$first_onset_day)) == 15L &&
+            sum(jaro_pat$total_max > 0 & !is.na(jaro_pat$first_onset_day)) == 17L
+        })
+  check("Jarosch Patient 57 patient-max is 4/4 (not 3/3)",
+        {
+          p57 <- jaro_pat[jaro_pat$Patient == "Patient 57", ]
+          p57$gi_max == 4 && p57$total_max == 4
+        })
+  check("Jarosch transplant_type at patient level: PBSC 33 / BM 6",
+        {
+          sum(jaro_pat$tx_source == "PBSC") == 33L &&
+            sum(jaro_pat$tx_source == "BM") == 6L
+        })
+  check("Jarosch conditioning_intensity at patient level: RIC 32 / Standard 7",
+        {
+          sum(jaro_pat$intensity == "RIC") == 32L &&
+            sum(jaro_pat$intensity == "Standard") == 7L
+        })
+  check("Jarosch GvHD prophylaxis at patient level: PTCy/Tacro/MMF 10, CyA/MTX 25, CyA/MMF 3, CyA/Bortezomib 1",
+        {
+          tab <- table(jaro_pat$prophylaxis)
+          identical(
+            as.integer(tab[c("PTCy/Tacro/MMF", "CyA/MTX",
+                             "CyA/MMF", "CyA/Bortezomib")]),
+            c(10L, 25L, 3L, 1L)
+          )
+        })
+
+  # Mapped harmonized output must match the biopsy-table patient-level
+  # values for every patient that IS mapped, regardless of which patients
+  # that is. Exclude unmapped rows (person NA).
+  jaro_mapped <- jaro[!is.na(jaro$person), ]
+  mapped_pat_md <- jaro_mapped[!duplicated(jaro_mapped$person), ]
+  # Row-align the biopsy-table patient summary to the mapped persons.
+  mapped_patient_ids <- clean_chr(raw$jarosch$Patient[!is.na(raw$jarosch$stool_id) &
+                                                       !duplicated(
+    lookup_person(jarosch_person_key(raw$jarosch),
+                  res$person_crosswalk, study_labels[["jarosch"]])
+  )])
+  # Safer: resolve each harmonized person back to the raw Patient via the
+  # crosswalk, then look up the biopsy-table row.
+  cw_jaro <- res$person_crosswalk[
+    res$person_crosswalk$study == study_labels[["jarosch"]], ]
+  orig_for_person <- cw_jaro$original_person[match(mapped_pat_md$person,
+                                                    cw_jaro$person)]
+  biopsy_row <- jaro_pat[match(orig_for_person, jaro_pat$Patient), ]
+
+  check("Jarosch gut_gvhd: harmonized value matches biopsy-table gi_max > 0 for every mapped patient",
+        identical(mapped_pat_md$gut_gvhd,
+                  as.character(as.integer(biopsy_row$gi_max > 0))))
+  check("Jarosch gut_gvhd_stage: harmonized value equals biopsy-table gi_max",
+        identical(as.numeric(mapped_pat_md$gut_gvhd_stage),
+                  biopsy_row$gi_max))
+  check("Jarosch agvhd: harmonized value matches biopsy-table total_max > 0 for every mapped patient",
+        identical(mapped_pat_md$agvhd,
+                  as.character(as.integer(biopsy_row$total_max > 0))))
+  check("Jarosch agvhd_grade: harmonized value equals biopsy-table total_max",
+        identical(as.numeric(mapped_pat_md$agvhd_grade),
+                  biopsy_row$total_max))
+  check("Jarosch gut_gvhd_day_rel_transplant masked to gut_gvhd == 1",
+        !any(!is.na(jaro_mapped$gut_gvhd_day_rel_transplant) &
+              jaro_mapped$gut_gvhd != "1"))
+  check("Jarosch agvhd_day_rel_transplant masked to agvhd == 1",
+        !any(!is.na(jaro_mapped$agvhd_day_rel_transplant) &
+              jaro_mapped$agvhd != "1"))
+  check("Jarosch day = first_onset_bx_day for every mapped gut_gvhd==1 patient with an Onset biopsy",
+        {
+          with_day <- !is.na(biopsy_row$first_onset_day) &
+            biopsy_row$gi_max > 0
+          identical(
+            as.numeric(mapped_pat_md$gut_gvhd_day_rel_transplant[with_day]),
+            biopsy_row$first_onset_day[with_day]
+          )
+        })
+  check("Jarosch Course/Screening-only patients (no Onset biopsy) have day NA",
+        {
+          no_onset <- is.na(biopsy_row$first_onset_day) &
+            biopsy_row$total_max > 0
+          all(is.na(mapped_pat_md$gut_gvhd_day_rel_transplant[no_onset])) &&
+            all(is.na(mapped_pat_md$agvhd_day_rel_transplant[no_onset]))
+        })
+  check("Jarosch transplant_type reproduces biopsy-table source",
+        identical(mapped_pat_md$transplant_type,
+                  dplyr::recode(biopsy_row$tx_source,
+                                PBSC = "peripheral blood stem cells",
+                                BM   = "bone marrow")))
+  check("Jarosch conditioning_intensity: RIC -> RIC, Standard -> MAC",
+        identical(mapped_pat_md$conditioning_intensity,
+                  dplyr::recode(biopsy_row$intensity,
+                                RIC = "RIC", Standard = "MAC")))
+  check("Jarosch conditioning_tbi: 1 iff source Conditioning contains 'TBI'",
+        identical(mapped_pat_md$conditioning_tbi,
+                  as.character(as.integer(grepl("\\bTBI\\b",
+                                                 biopsy_row$conditioning)))))
+  check("Jarosch conditioning_regimen matches the tokenizer applied to the source",
+        identical(mapped_pat_md$conditioning_regimen,
+                  jarosch_tokenize_regimen(biopsy_row$conditioning)))
+  check("Jarosch gvhd_prophylaxis case_when: PTCy/Tacro/MMF, CyA/MTX, CyA/MMF, CyA/Bortezomib -> cni-mmf-ptcy, cni-mtx, cni-mmf, other",
+        identical(mapped_pat_md$gvhd_prophylaxis,
+                  dplyr::recode(biopsy_row$prophylaxis,
+                                `PTCy/Tacro/MMF`  = "cni-mmf-ptcy",
+                                `CyA/MTX`         = "cni-mtx",
+                                `CyA/MMF`         = "cni-mmf",
+                                `CyA/Bortezomib`  = "other")))
+  check("Jarosch gvhd_prophylaxis_cni: tacrolimus for PTCy regimen, cyclosporine for every CyA regimen incl. Bortezomib",
+        identical(
+          mapped_pat_md$gvhd_prophylaxis_cni,
+          ifelse(biopsy_row$prophylaxis == "PTCy/Tacro/MMF", "tacrolimus",
+                 ifelse(grepl("^CyA/", biopsy_row$prophylaxis),
+                        "cyclosporine", NA_character_))
+        ))
+  check("Jarosch conditioning_serotherapy is NA (no ATG recorded)",
+        all(is.na(jaro$conditioning_serotherapy)))
+  check("Jarosch has no skin / liver / cGVHD, no death / relapse / end_obs, no engraftment / mucositis / BSI / BOS / nutrition",
+        {
+          all(is.na(jaro$skin_gvhd)) && all(is.na(jaro$skin_gvhd_stage)) &&
+            all(is.na(jaro$skin_gvhd_day_rel_transplant)) &&
+            all(is.na(jaro$liver_gvhd)) && all(is.na(jaro$liver_gvhd_stage)) &&
+            all(is.na(jaro$liver_gvhd_day_rel_transplant)) &&
+            all(is.na(jaro$cgvhd)) && all(is.na(jaro$cgvhd_stage)) &&
+            all(is.na(jaro$cgvhd_day_rel_transplant)) &&
+            all(is.na(jaro$death)) && all(is.na(jaro$relapse)) &&
+            all(is.na(jaro$end_observation_reason)) &&
+            all(is.na(jaro$anc_engraftment)) &&
+            all(is.na(jaro$platelet_engraftment)) &&
+            all(is.na(jaro$mucositis)) &&
+            all(is.na(jaro$bloodstream_infection)) &&
+            all(is.na(jaro$bronchiolitis_obliterans)) &&
+            all(is.na(jaro$nutrition))
+        })
+  check("Jarosch unmapped rows have NA for every clinical column",
+        {
+          um <- jaro[is.na(jaro$person), ]
+          all(is.na(um$gut_gvhd)) && all(is.na(um$agvhd)) &&
+            all(is.na(um$transplant_type)) &&
+            all(is.na(um$conditioning_intensity)) &&
+            all(is.na(um$conditioning_regimen)) &&
+            all(is.na(um$conditioning_tbi)) &&
+            all(is.na(um$gvhd_prophylaxis)) &&
+            all(is.na(um$gvhd_prophylaxis_cni))
+        })
+
+  # --- Jarosch DUMMY mapping block (mapping-dependent) ----------------------
+  cat("\n  --- Part 2d DUMMY mapping block (counts will change when the authors' mapping arrives) ---\n")
+  check(sprintf("Jarosch mapped-patient count under the current DUMMY is %d",
+                nrow(mapped_pat_md)),
+        nrow(mapped_pat_md) == 35L)
+  check("Jarosch gut_gvhd count under the current DUMMY: 24 yes / 11 no (mapped patients)",
+        sum(mapped_pat_md$gut_gvhd == "1") == 24L &&
+          sum(mapped_pat_md$gut_gvhd == "0") == 11L)
+  check("Jarosch agvhd count under the current DUMMY: 27 yes / 8 no (mapped patients)",
+        sum(mapped_pat_md$agvhd == "1") == 27L &&
+          sum(mapped_pat_md$agvhd == "0") == 8L)
+
+  cat("\n  --- Jarosch harmonized distribution (mapped patients) ---\n")
+  print(dplyr::summarise(mapped_pat_md,
+    n_patients = dplyr::n(),
+    gut_1      = sum(gut_gvhd == "1"),
+    gut_0      = sum(gut_gvhd == "0"),
+    agvhd_1    = sum(agvhd == "1"),
+    agvhd_0    = sum(agvhd == "0"),
+    pbsc       = sum(transplant_type == "peripheral blood stem cells"),
+    bm         = sum(transplant_type == "bone marrow"),
+    mac        = sum(conditioning_intensity == "MAC"),
+    ric        = sum(conditioning_intensity == "RIC")))
+  cat("\n  --- Jarosch conditioning_regimen distribution (mapped) ---\n")
+  print(as.data.frame(dplyr::count(mapped_pat_md, conditioning_regimen,
+                                    name = "n")),
+        row.names = FALSE)
 }
 
 cat(sprintf("\n%s (%d failure%s)\n",

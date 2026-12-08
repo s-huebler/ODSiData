@@ -1574,3 +1574,122 @@ Patient-level summary:
     logged but not emitted.
 - Per-study sheet `Orberg`: fill `harmonized_name` / `harmonized_values`
   for each source column named above.
+
+## 2026-12-07 — Jarosch outcomes and covariates (C3)
+
+**Decision.** `harmonize_jarosch()` now fills every outcome and covariate
+target column Jarosch contributes. All values are status at biopsy,
+aggregated to patient level by `Jarosch2023/Metadata/Parsing_metada.qmd`
+and carried on the `jarosch_meta_qiime.tsv` rows that survive the
+stool-to-run mapping. The 12 unmapped rows (under the current DUMMY
+mapping) stay NA for every clinical column; the 41 mapped rows receive
+patient-level values. All tests that depend on the DUMMY mapping are
+in a clearly labelled block that is expected to fail once the authors'
+mapping replaces the TSV.
+
+### Per-study rules
+
+| Variable | Rule | Source columns |
+|---|---|---|
+| `gut_gvhd` | 1 if `clinical_GvHD_GI_max > 0` (28 of 39 patients), else 0 (11). | `clinical_GvHD_GI_max` |
+| `gut_gvhd_stage` | `clinical_GvHD_GI_max` (0-4). Patient 57 takes 4 (4/4 on day 21 overrides 3/3 on day 22). | `clinical_GvHD_GI_max` |
+| `gut_gvhd_day_rel_transplant` | `first_onset_bx_day` masked to `gut_gvhd == 1`. 15 of 28 gut_gvhd == 1 patients have an Onset biopsy and so a day; Course-only and Screening-only patients get NA. Upper bound on true onset (Onset biopsies are within 7 days of first symptoms). | `first_onset_bx_day` |
+| `agvhd` / `agvhd_grade` / `agvhd_day_rel_transplant` | Same shape as the gut triple but on `clinical_GvHD_total_max` (31 yes / 8 no; 17 of 31 agvhd == 1 patients have an Onset biopsy). | `clinical_GvHD_total_max`, `first_onset_bx_day` |
+| Skin, liver, cGVHD triples | Not recorded (all Jarosch biopsies are GI) -> NA. | — |
+| `sex` | from `gender` (m/f). | `gender` |
+| `transplant_type` | PBSC -> peripheral blood stem cells (33 patients); BM -> bone marrow (6). | `Stem cell source` |
+| `conditioning_intensity` | RIC -> RIC (32); "Standard" -> MAC (7; undefined in the Table S1 legend, but all Standard-intensity regimens here are TBI-based). | `Intensity` |
+| `conditioning_tbi` | 1 iff the source `Conditioning` contains the TBI token. | `Conditioning` |
+| `conditioning_regimen` | `jarosch_tokenize_regimen()`: strip "(X Gy)" dose annotations, split on "/", expand FBM / FTM / FLAMSA per the Table S1 legend, strip TBI (kept in `conditioning_tbi`), map remaining tokens with the per-token map, dedupe and sort. New canonical tokens beyond the shared set: `bcnu`, `eto` (VP16), `amsa`, `arac`. | `Conditioning` |
+| `conditioning_serotherapy` | No ATG or antibody agent recorded -> NA. | — |
+| `gvhd_prophylaxis` | `PTCy/Tacro/MMF` -> `cni-mmf-ptcy` (10 patients); `CyA/MTX` -> `cni-mtx` (25); `CyA/MMF` -> `cni-mmf` (3); `CyA/Bortezomib` -> `other` (1). | `GvHD prophylaxis` |
+| `gvhd_prophylaxis_cni` | Tacrolimus for `PTCy/Tacro/MMF`; cyclosporine for every `CyA/...` row (including `CyA/Bortezomib`); NA elsewhere. | `GvHD prophylaxis` |
+| `anc_engraftment*`, `platelet_engraftment*`, `death`, `death_date`, `cause_of_death`, `death_day_rel_transplant`, `relapse`, `relapse_day_rel_transplant`, `end_observation_*`, `mucositis`, `bloodstream_infection`, `bronchiolitis_obliterans`, `nutrition` | Not recorded -> NA. | — |
+
+### Decisions / judgement calls logged
+
+- **`GvHD (Lerner) max` and binary `GvHD` are NOT harmonized.** The
+  Lerner score is a histologic scale with no schema column. The
+  binary `GvHD` equals `Bx Timepoint` exactly (Onset or Course = 1,
+  Screening = 0) and so labels the biopsy context, not a finding.
+- **Screening / Onset / clinical-grade conflicts (logged but not
+  reconciled; harmonization uses the clinical grades regardless).**
+  - 6 Screening-only patients have clinical GI stage 1-4 at biopsy
+    (e.g. Patient 58, 4/4 on steroids).
+  - 4 patients with source `GvHD` = 1 have clinical GI 0 (e.g.
+    Patient 14, Onset, Lerner 3).
+  - Patient 56 has Onset (sigmoid) and Course (pars descendens)
+    biopsies on the same day 154; each pair is one scRNA-seq and one
+    ChipCytometry biopsy with different 16S profiles.
+    `Parsing_metada.qmd` resolves both to Onset.
+  - Patient 60 has Onset and Screening (both sigmoid) biopsies on
+    day 14; `Parsing_metada.qmd` resolves both to Onset.
+- **Patient 57 takes 4/4.** Clinical grades are constant within
+  patient except Patient 57, whose two Onset biopsies on days 21
+  (4/4) and 22 (3/3) collapse to the patient-level max 4/4.
+- **"Standard" intensity -> MAC.** All 7 "Standard"-intensity rows
+  carry TBI in their `Conditioning` strings (TBI/CY2, TBI/VP16,
+  TBI (8 Gy)/Flud, TBI (12 Gy)/Flud); MAC is the closest canonical
+  label.
+- **`CyA/Bortezomib` CNI is cyclosporine.** The `other` prophylaxis
+  bucket does not strip the CNI identity: every `CyA/...` regimen
+  keeps cyclosporine in `gvhd_prophylaxis_cni` per the 2026-12-03
+  decision ("CNI cyclosporine for the CyA rows").
+- **Mapping-agnostic tests are the source of truth.** The 362-check
+  suite verifies every patient-level claim in the CLAUDE.md bullet
+  against `jarosch_clinical_16s.tsv` (39 patients), independent of
+  the DUMMY mapping. A separate "DUMMY mapping block" reports
+  run-level counts (35 of 39 patients mapped under the current seed;
+  24/11 gut, 27/8 agvhd) and is expected to change when the authors'
+  mapping lands.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the nine real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 362 checks** (330 before; 4 new unit tests for
+`jarosch_tokenize_regimen` plus 25 new end-to-end checks for the
+Jarosch outcome / covariate block and the DUMMY mapping sub-block).
+
+Biopsy-table patient-level summary:
+
+```
+39 patients, 28 gut_gvhd (11 negative), 31 agvhd (8 negative),
+15 gut-positive patients with an Onset biopsy (so a day),
+17 agvhd-positive patients with an Onset biopsy,
+33 PBSC / 6 BM, 32 RIC / 7 "Standard" -> MAC,
+10 PTCy/Tacro/MMF / 25 CyA/MTX / 3 CyA/MMF / 1 CyA/Bortezomib.
+```
+
+Under the current DUMMY mapping the harmonized output carries 35 of
+these 39 patients (24 gut_gvhd, 27 agvhd, 30 PBSC / 5 BM, 28 RIC / 7
+MAC, 9 PTCy / 22 CyA/MTX / 3 CyA/MMF / 1 CyA/Bortezomib).
+
+**Workbook edits still owed.**
+
+- `Canonical_Schema`: no new columns at this stage. Add a note to
+  `conditioning_regimen` that the token set now includes `bcnu`,
+  `eto` (VP16), `amsa`, `arac` for Jarosch's FBM / VP16 / FLAMSA
+  regimens.
+- `gvhd_prophylaxis_levels` already includes `cni-mmf-ptcy` (added
+  2026-12-07). No change.
+- `Value_Map` (Jarosch):
+  - `clinical_GvHD_GI_max` -> gut_gvhd (binary) and gut_gvhd_stage
+    (0-4).
+  - `clinical_GvHD_total_max` -> agvhd (binary) and agvhd_grade
+    (0-4).
+  - `first_onset_bx_day` -> gut_gvhd_day_rel_transplant and
+    agvhd_day_rel_transplant with event masking.
+  - `Stem cell source` PBSC / BM -> transplant_type.
+  - `Intensity` RIC / Standard -> RIC / MAC.
+  - `Conditioning` -> `conditioning_regimen` and `conditioning_tbi`
+    (per the tokenizer); note the FBM / FTM / FLAMSA expansions.
+  - `GvHD prophylaxis` -> gvhd_prophylaxis and gvhd_prophylaxis_cni
+    (per the case_when).
+- `Harmonization_Summary` (Jarosch): new rows for the GVHD
+  triples, transplant_type, conditioning block, and prophylaxis;
+  flag `GvHD (Lerner) max` and binary `GvHD` as "not harmonized";
+  note PROVISIONAL DUMMY mapping; note the Patient 56 / 60 label
+  resolution lives in `Parsing_metada.qmd`.
+- Per-study sheet `Jarosch`: fill `harmonized_name` /
+  `harmonized_values` for the sources above.

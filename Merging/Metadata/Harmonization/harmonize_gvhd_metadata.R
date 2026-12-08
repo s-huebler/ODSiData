@@ -2075,12 +2075,166 @@ jarosch_person_key <- function(df) {
   clean_chr(df[["Patient"]])
 }
 
+# Jarosch conditioning regimen tokenizer.
+#
+# Source `Conditioning` is a free-text slash-separated regimen; some tokens
+# are three-letter group abbreviations from Jarosch Table S1 that expand to
+# multiple drugs. Rule:
+#   1. Strip dose annotations in parentheses (e.g. "TBI (8 Gy)" -> "TBI").
+#   2. Split on "/".
+#   3. Expand FBM, FTM and FLAMSA into their canonical token sets.
+#   4. Strip TBI (goes to `conditioning_tbi`).
+#   5. Map remaining tokens through `jarosch_token_map` (per-token lookup,
+#      case-insensitive). Unmapped tokens are left for the surrounding QA
+#      (`conditioning_regimen_by_study`) to catch.
+#   6. Dedupe, sort alphabetically, join with "/".
+#
+# Table S1 legend (decided 2026-12-03 with Sophie):
+#   FBM    = flu + carmustine (BCNU) + mel  -> bcnu / flu / mel
+#   FTM    = flu + thiotepa + mel          -> flu / mel / thio
+#   FLAMSA = flu + Ara-C + amsacrine        -> amsa / arac / flu
+# Per-token map: Flud / Flu -> flu; Treo -> treo; Thio -> thio; Bu -> bu;
+# any CY / CY2 (dose suffix) -> cy; VP16 -> eto.
+jarosch_token_map <- c(
+  flu  = "flu",
+  flud = "flu",
+  treo = "treo",
+  thio = "thio",
+  bu   = "bu",
+  cy   = "cy",
+  cy2  = "cy",
+  vp16 = "eto",
+  bcnu = "bcnu",
+  mel  = "mel",
+  amsa = "amsa",
+  arac = "arac",
+  eto  = "eto"
+)
+jarosch_group_expansion <- list(
+  fbm    = c("bcnu", "flu", "mel"),
+  ftm    = c("flu", "mel", "thio"),
+  flamsa = c("amsa", "arac", "flu")
+)
+
+jarosch_tokenize_regimen <- function(x) {
+  key <- clean_chr(x)
+  # Strip "(... Gy)" / "(... dose)" annotations.
+  key <- str_remove_all(key, "\\s*\\([^)]+\\)")
+  vapply(key, function(s) {
+    if (is.na(s) || s == "") return(NA_character_)
+    tokens <- str_to_lower(str_squish(str_split(s, "/")[[1]]))
+    tokens <- tokens[tokens != ""]
+    # Drop TBI (kept in conditioning_tbi).
+    tokens <- tokens[tokens != "tbi"]
+    # Expand group abbreviations.
+    expanded <- unlist(lapply(tokens, function(t) {
+      if (t %in% names(jarosch_group_expansion)) jarosch_group_expansion[[t]]
+      else t
+    }), use.names = FALSE)
+    # Map remaining single tokens through the token map; unknown tokens stay
+    # as-is so the conditioning_regimen_by_study QA table surfaces them.
+    mapped <- unname(jarosch_token_map[expanded])
+    mapped[is.na(mapped)] <- expanded[is.na(mapped)]
+    if (length(mapped) == 0L) return(NA_character_)
+    paste(sort(unique(mapped)), collapse = "/")
+  }, character(1), USE.NAMES = FALSE)
+}
+
 harmonize_jarosch <- function(df, person_crosswalk) {
   df <- ensure_sample_id(df)
   sample_day <- as_num(df[["d after aHSCT"]])
   # Unmapped rows: no Patient, no stool_id, no clinical columns. sample_source
   # stays "patient" (no donors in Jarosch) but the person lookup returns NA
-  # and every other column stays NA via to_schema().
+  # and every other column stays NA via to_schema(). These are flagged by
+  # the harmonize_* clinical column logic because every clinical input
+  # (clinical_GvHD_GI_max, etc.) is NA for these rows.
+  is_mapped <- !is.na(clean_chr(df[["stool_id"]]))
+
+  # ---------- Gut / overall aGVHD (C3 2026-12-07) --------------------------
+  # Jarosch has no sample-level GVHD or onset date; every value is status at
+  # a biopsy, aggregated to patient level by Parsing_metadata.qmd into:
+  #   clinical_GvHD_GI_max    0-4 GI stage at biopsy (Patient 57: 4)
+  #   clinical_GvHD_total_max 0-4 overall Glucksberg grade at biopsy
+  #                            (Patient 57: 4)
+  #   first_onset_bx_day      earliest `Bx Timepoint == "Onset"` biopsy day
+  #                            (NA for Course-only / Screening-only patients;
+  #                            an upper bound on true onset, since Onset
+  #                            biopsies are within 7 days of first symptoms).
+  # NOT harmonized: `GvHD (Lerner) max` (histologic scale, no schema column)
+  # and the binary `GvHD`, which equals `Bx Timepoint` exactly (Onset or
+  # Course = 1, Screening = 0) and so labels the biopsy context, not a
+  # finding. Logged conflicts: 6 Screening-only patients have clinical GI
+  # stage 1-4 at biopsy (e.g. Patient 58, 4/4 on steroids), and 4 patients
+  # with source `GvHD` = 1 have clinical GI 0 (e.g. Patient 14, Onset,
+  # Lerner 3). Patient 56 (Onset / Course both on day 154) and Patient 60
+  # (Onset / Screening both on day 14) have label inconsistencies within
+  # one day; see decision log.
+  gi_src    <- as_num(df[["clinical_GvHD_GI_max"]])
+  total_src <- as_num(df[["clinical_GvHD_total_max"]])
+  onset_src <- as_num(df[["first_onset_bx_day"]])
+
+  gut_event   <- if_else(is.na(gi_src),    NA, gi_src    > 0)
+  agvhd_event <- if_else(is.na(total_src), NA, total_src > 0)
+  gut_day     <- if_else(!is.na(gut_event)   & gut_event,   onset_src, NA_real_)
+  agvhd_day   <- if_else(!is.na(agvhd_event) & agvhd_event, onset_src, NA_real_)
+
+  # ---------- Covariates --------------------------------------------------
+  # transplant_type: Stem cell source. PBSC -> peripheral blood stem cells
+  # (33 patients); BM -> bone marrow (6). Unmapped rows: NA.
+  tx_src <- str_to_upper(clean_chr(df[["Stem cell source"]]))
+  transplant_type_jarosch <- harmonize_transplant_type(case_when(
+    tx_src == "PBSC"   ~ "peripheral blood stem cells",
+    tx_src == "BM"     ~ "bone marrow",
+    TRUE               ~ NA_character_
+  ))
+  # conditioning_intensity: RIC -> RIC (32); "Standard" -> MAC (7; undefined
+  # in the Table S1 legend, but all are TBI-based).
+  intensity_src <- clean_chr(df[["Intensity"]])
+  intensity_jarosch <- case_when(
+    is.na(intensity_src)            ~ NA_character_,
+    intensity_src == "RIC"          ~ "RIC",
+    intensity_src == "Standard"     ~ "MAC",
+    TRUE                            ~ NA_character_
+  )
+  # conditioning_regimen / conditioning_tbi: tokenize Conditioning; TBI
+  # stripped from the token list and carried in conditioning_tbi.
+  cond_src_raw <- clean_chr(df[["Conditioning"]])
+  cond_src_clean <- str_remove_all(cond_src_raw, "\\s*\\([^)]+\\)")
+  conditioning_regimen_jarosch <- jarosch_tokenize_regimen(df[["Conditioning"]])
+  conditioning_tbi_jarosch <- harmonize_binary(
+    str_detect(str_to_upper(cond_src_clean), "\\bTBI\\b")
+  )
+  # conditioning_serotherapy: no ATG or anti-thymocyte agent recorded ->
+  # NA (not "0", because absence of a column is distinguished from
+  # documented absence).
+
+  # gvhd_prophylaxis / gvhd_prophylaxis_cni (decided 2026-12-03). PTCy /
+  # Tacro / MMF -> cni-mmf-ptcy with CNI tacrolimus (10 patients). CyA /
+  # MTX -> cni-mtx (25). CyA / MMF -> cni-mmf (3). CyA / Bortezomib ->
+  # other (1). CNI cyclosporine for every CyA-based row; tacrolimus for
+  # the PTCy row; NA for "other" (regimen does not name a CNI backbone in
+  # the harmonization sense).
+  proph_src <- clean_chr(df[["GvHD prophylaxis"]])
+  gvhd_prophylaxis_jarosch <- case_when(
+    is.na(proph_src)                     ~ NA_character_,
+    proph_src == "PTCy/Tacro/MMF"        ~ "cni-mmf-ptcy",
+    proph_src == "CyA/MTX"               ~ "cni-mtx",
+    proph_src == "CyA/MMF"               ~ "cni-mmf",
+    proph_src == "CyA/Bortezomib"        ~ "other",
+    TRUE                                  ~ NA_character_
+  )
+  gvhd_prophylaxis_cni_jarosch <- case_when(
+    is.na(gvhd_prophylaxis_jarosch)         ~ NA_character_,
+    gvhd_prophylaxis_jarosch == "cni-mmf-ptcy" ~ "tacrolimus",
+    str_starts(proph_src, "CyA/")           ~ "cyclosporine",
+    TRUE                                     ~ NA_character_
+  )
+  # Not recorded -> NA via to_schema(): skin/liver/cGVHD triples, death /
+  # death_date / cause_of_death / death_day_rel_transplant, relapse /
+  # relapse_day_rel_transplant, end_observation_reason /
+  # end_observation_day_rel_transplant, anc / platelet engraftment columns,
+  # mucositis, bloodstream_infection, bronchiolitis_obliterans, nutrition.
+
   out <- df %>%
     transmute(
       `sample-id` = as.character(.data[["sample-id"]]),
@@ -2093,7 +2247,19 @@ harmonize_jarosch <- function(df, person_crosswalk) {
       age = as_num(.data[["age_years"]]),
       disease = harmonize_disease(disease_source_key_for(df, "jarosch"),
                                    "jarosch"),
-      sample_day_rel_transplant = sample_day
+      transplant_type = transplant_type_jarosch,
+      sample_day_rel_transplant = sample_day,
+      conditioning_intensity = intensity_jarosch,
+      conditioning_regimen = conditioning_regimen_jarosch,
+      conditioning_tbi = conditioning_tbi_jarosch,
+      gvhd_prophylaxis = gvhd_prophylaxis_jarosch,
+      gvhd_prophylaxis_cni = gvhd_prophylaxis_cni_jarosch,
+      agvhd = harmonize_binary(agvhd_event),
+      agvhd_grade = total_src,
+      agvhd_day_rel_transplant = agvhd_day,
+      gut_gvhd = harmonize_binary(gut_event),
+      gut_gvhd_stage = gi_src,
+      gut_gvhd_day_rel_transplant = gut_day
     ) %>%
     to_schema()
 
