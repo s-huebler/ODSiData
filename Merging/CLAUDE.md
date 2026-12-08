@@ -57,7 +57,7 @@ one at a time, never in parallel.
 | C3. Variable families (see list below) | done (12-07) | done (12-07) | done (12-07; BSI mapping drafted, pending Sophie approval) |
 | C4. Tests extended to nine cohorts, passing | done (12-07) | done (12-07) | done (12-07) |
 | C5. End-of-round workbook batch + clear log | shared: todo | | |
-| C6. Re-run `Merging_Metadata.qmd` | shared: blocked on real Jarosch mapping | | |
+| C6. Re-run `Merging_Metadata.qmd` | shared: wired to `harmonize_all()` 12-07 (DUMMY write guard in place); blocked on the authors' Jarosch stool-to-run mapping | | |
 
 ---
 
@@ -824,11 +824,6 @@ real Jarosch mapping. This also clears the stale `Liu2017` rows noted in round 1
 Resolved items moved to Decisions above. Still to raise when reached:
 
 - None open as of 2026-12-03 (A5 review finished for all three cohorts).
-- **Paper audit of all nine studies (2026-12-03)**, pending review with Sophie
-  one item at a time: `Merging/Metadata/Harmonization/to_log/paper_audit_2026-12-03/README.md`
-  (21 value-changing findings; per-study files alongside). Several touch
-  decisions recorded above (OrbergMO outcomes and POST days, Spindelboek
-  donor rows and last observation, Jarosch join).
 
 ---
 

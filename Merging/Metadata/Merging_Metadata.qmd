@@ -24,91 +24,126 @@ library(tidyverse)
 source("~/Documents/ODSi/ODSiData/Merging/Metadata/Harmonization/harmonize_gvhd_metadata.R")
 ```
 
-Each block reads a study's parsed metadata (produced by that study's `Parsing_metadata.qmd`) and maps its columns into the target schema. Comments note what the study does and does NOT provide.
+Each read is the per-study parsed metadata (produced by that study's `Parsing_metadata.qmd`). The harmonization logic lives in `harmonize_gvhd_metadata.R`; this notebook just supplies the raw tables and owns the write to `merged_metadata.tsv`.
 
 ```{r}
-artacho_raw <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/Artacho2024/Metadata/artacho_meta_qiime.tsv"))
-damico_raw <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/DAmico2019/Metadata/damico_meta_qiime.tsv"))
-fujimoto_raw <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/Fujimoto2024/Metadata/fuji_meta_qiime.tsv"))
-ingham_raw <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/Ingham2019/Metadata/ingham_meta_qiime.tsv"))
-liu_raw  <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/Liu2017/Metadata/liu_meta_qiime.tsv")) 
-orberg_raw <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv"))
-vallet_raw <- ensure_sample_id(read_tsv("~/Documents/ODSi/ODSiData/Vallet2023/Metadata/vallet_meta_qiime.tsv"))
-
-jarosch_raw <- read_csv("~/Documents/ODSi/ODSiData/Jarosch2023/Metadata/Raw_metadata/meta_samples.csv")%>%
-  dplyr::rename(
-    `sample-id` = Run
-  )
-```
-
-## Person Crosswalk
-
-```{r}
-person_crosswalk <- bind_rows(
-    make_person_crosswalk(
-      artacho_raw[["Patient"]], study_labels[["artacho"]],
-      person_prefixes[["artacho"]], "Patient"
-    ),
-    make_person_crosswalk(
-      damico_raw[["Patient"]], study_labels[["damico"]],
-      person_prefixes[["damico"]], "Patient"
-    ),
-    make_person_crosswalk(
-      fujimoto_raw[["Patient"]], study_labels[["fujimoto"]],
-      person_prefixes[["fujimoto"]], "Patient"
-    ),
-    make_person_crosswalk(
-      ingham_raw[["patient"]], study_labels[["ingham"]],
-      person_prefixes[["ingham"]], "patient"
-    ),
-    make_person_crosswalk(
-      liu_raw[["host_subject_id"]], study_labels[["liu"]],
-      person_prefixes[["liu"]], "host_subject_id"
-    ),
-    make_person_crosswalk(
-      vallet_raw[["allozithro_id"]], study_labels[["vallet"]],
-      person_prefixes[["vallet"]], "allozithro_id"
-    )
-  )
+artacho_raw      <- read_tsv("~/Documents/ODSi/ODSiData/Artacho2024/Metadata/artacho_meta_qiime.tsv",     show_col_types = FALSE, name_repair = "minimal")
+damico_raw       <- read_tsv("~/Documents/ODSi/ODSiData/DAmico2019/Metadata/damico_meta_qiime.tsv",      show_col_types = FALSE, name_repair = "minimal")
+fujimoto_raw     <- read_tsv("~/Documents/ODSi/ODSiData/Fujimoto2024/Metadata/fuji_meta_qiime.tsv",      show_col_types = FALSE, name_repair = "minimal")
+ingham_raw       <- read_tsv("~/Documents/ODSi/ODSiData/Ingham2019/Metadata/ingham_meta_qiime.tsv",      show_col_types = FALSE, name_repair = "minimal")
+liu_raw          <- read_tsv("~/Documents/ODSi/ODSiData/Liu2017/Metadata/liu_meta_qiime.tsv",            show_col_types = FALSE, name_repair = "minimal")
+vallet_raw       <- read_tsv("~/Documents/ODSi/ODSiData/Vallet2023/Metadata/vallet_meta_qiime.tsv",      show_col_types = FALSE, name_repair = "minimal")
+jarosch_raw      <- read_tsv("~/Documents/ODSi/ODSiData/Jarosch2023/Metadata/jarosch_meta_qiime.tsv",    show_col_types = FALSE, name_repair = "minimal")
+orberg_raw       <- read_tsv("~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv",  show_col_types = FALSE, name_repair = "minimal")
+spindelboeck_raw <- read_tsv("~/Documents/ODSi/ODSiData/Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv", show_col_types = FALSE, name_repair = "minimal")
 ```
 
 # Harmonizing
 
+`harmonize_all()` builds the person crosswalk and runs every per-study harmonizer, returning the harmonized metadata, the crosswalk, and the QA tables. The round 2 cohorts (Jarosch, Orberg, Spindelboeck) are wired in and no longer need the old per-study blocks or the Jarosch sample-id-only stub.
+
 ```{r}
-source("~/Documents/ODSi/ODSiData/Merging/Metadata/Harmonization/harmonize_gvhd_metadata.R")
+result <- harmonize_all(
+  artacho_raw      = artacho_raw,
+  damico_raw       = damico_raw,
+  fujimoto_raw     = fujimoto_raw,
+  ingham_raw       = ingham_raw,
+  liu_raw          = liu_raw,
+  vallet_raw       = vallet_raw,
+  jarosch_raw      = jarosch_raw,
+  orberg_raw       = orberg_raw,
+  spindelboeck_raw = spindelboeck_raw
+)
+
+harmonized_meta  <- result$metadata
+person_crosswalk <- result$person_crosswalk
+qa               <- result$qa
+```
+
+Sanity checks:
+
+```{r}
+dplyr::count(harmonized_meta, study, name = "n_samples")
 ```
 
 ```{r}
-artacho <- harmonize_artacho(artacho_raw, person_crosswalk)
-damico <- harmonize_damico(damico_raw, person_crosswalk)
-fujimoto <- harmonize_fujimoto(fujimoto_raw, person_crosswalk)
-ingham <- harmonize_ingham(ingham_raw, person_crosswalk)
-liu <- harmonize_liu(liu_raw, person_crosswalk)
-vallet <- harmonize_vallet(vallet_raw, person_crosswalk)
+# QA tables that are expected to be empty when the harmonizer is correct.
+expected_empty <- c(
+  "duplicate_sample_ids", "missing_sample_ids",
+  "invalid_binary_values", "invalid_timepoint_values",
+  "unmasked_event_days", "organ_without_agvhd",
+  "person_conflicts",
+  "noncanonical_conditioning_intensity_values",
+  "conditioning_regimen_forbidden_tokens",
+  "noncanonical_gvhd_prophylaxis_values",
+  "noncanonical_gvhd_prophylaxis_cni_values",
+  "noncanonical_disease_values",
+  "unmapped_disease_values",
+  "noncanonical_nutrition_values",
+  "noncanonical_transplant_type_values",
+  "noncanonical_sample_source_values",
+  "sample_date_mismatches",      # Ingham P24 off by 1 day is the expected non-empty set, not a failure
+  "noncanonical_end_reason_values",
+  "liu_bsi_unrecognized"
+)
+qa_counts <- tibble::tibble(
+  table = expected_empty,
+  rows  = vapply(expected_empty, function(nm) nrow(qa[[nm]]), integer(1))
+)
+qa_counts
 ```
 
 ```{r}
-jarosch <- jarosch_raw %>%
-  select(`sample-id`)%>%
-  mutate(study = "Jarosch")%>%
-  to_schema()
+# Jarosch stool-to-run mapping status. While any run is DUMMY the write
+# guard below refuses to produce merged_metadata.tsv.
+qa$jarosch_mapping_status
 ```
 
+# Disease grouping
+
 ```{r}
-harmonized_meta <- bind_rows(artacho,
-                             damico,
-                             fujimoto,
-                             ingham,
-                             jarosch,
-                             liu,
-                             vallet)
+# Sophie: group / regroup disease labels here. Left intentionally empty
+# so the harmonization output above is untouched when this notebook is
+# re-rendered end-to-end.
 ```
 
-## Setting up final data frame
+# GVHD outcomes
 
 ```{r}
+# Sophie: fill the Spindelboeck GVHD-grade / organ decisions here
+# (agvhd_grade, gut_gvhd_stage, gut_gvhd_day_rel_transplant, skin and
+# liver triples) per the 2026-12-07 CLAUDE.md bullet. Left intentionally
+# empty so the harmonization output above is untouched when this
+# notebook is re-rendered end-to-end.
+```
+
+# Writing merged_metadata.tsv
+
+```{r}
+# Guard: do NOT write merged_metadata.tsv while any Jarosch run is
+# still under the DUMMY stool-to-run mapping. Replace DUMMY with the
+# authors' mapping (Jarosch2023/Metadata/jarosch_stool_to_run.tsv) and
+# re-render. Do not weaken or bypass this guard.
+dummy_rows <- with(
+  qa$jarosch_mapping_status,
+  sum(n[!is.na(mapping_source) & mapping_source == "DUMMY"])
+)
+if (dummy_rows > 0) {
+  stop(
+    "DUMMY stool-to-run mapping in use (", dummy_rows,
+    " Jarosch rows). merged_metadata.tsv was NOT written. ",
+    "Replace Jarosch2023/Metadata/jarosch_stool_to_run_DUMMY.tsv with ",
+    "the authors' mapping and re-render.",
+    call. = FALSE
+  )
+}
+
 write_tsv(harmonized_meta,
-          file = "~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv")
+          file = "~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv",
+          na = "NA")
+write_tsv(person_crosswalk,
+          file = "~/Documents/ODSi/ODSiData/Merging/person_crosswalk.tsv",
+          na = "NA")
 ```
 
 # Reading in
