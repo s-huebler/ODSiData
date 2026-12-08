@@ -1337,3 +1337,125 @@ BSI 9/57 with the 5 flipped recipients and CCHWVERY day 100).
   `harmonized_name` / `harmonized_values` cells for every column
   touched above; also drop the Fujimoto `AGVHD_Severity` -> organ
   stage copy (the overall grade only feeds `agvhd_grade` now).
+
+## 2026-12-07 — Wire Jarosch, Orberg, Spindelboeck into harmonize_all (C1 + C2)
+
+**Decision.** Round 2 cohorts added to the harmonizer at Phase C1 (wiring)
+and C2 (core identity + timing columns). Every other target column is
+left to `to_schema()` as NA and will be filled in at C3.
+
+Core columns: `sample-id`, `study`, `person`, `sample_source`, `sex`,
+`age`, `disease`, `sample_date`, `sample_day_rel_transplant`, `timepoint`.
+
+### Per-study rules
+
+| Study | Core-column source | Notes |
+|---|---|---|
+| Jarosch | `jarosch_meta_qiime.tsv`. person from `Patient` (via `jarosch_person_key()`); age from `age_years` (band midpoint; the qmd writes 55 for Patient 56's band-transition case); sex from `gender`; disease from `Diagnosis` through `disease_labels`; `sample_day_rel_transplant` = `d after aHSCT` (biopsy day; stool was taken "at least in the week of biopsy" per Methods, so the day is an upper-bounded approximate day — logged in the per-study comment); `sample_date` NA (collection_date is a year only). | PROVISIONAL: `mapping_source == "DUMMY"` for every run today. Rows without `stool_id` (12 of 53) get person NA and clinical NA. New QA table `jarosch_mapping_status`. |
+| Orberg | `orbergMO_meta_qiime.tsv`. person from `orberg_person_key(df)` (`<Patient>-donor` for DONOR rows, Patient otherwise); age from `Patient_Age`; sex from `Male_Sex` (1 male / 0 female); disease from `Disease` through `disease_labels` (key renamed from `orbergmo` to `orberg` 2026-12-07 for consistency with `study_labels`; room left for OrbergSJ as its own key); `sample_day_rel_transplant` from `Day` with "35+" / "-50" / "-25" -> NA; `sample_date` NA. | DONOR samples ERR10966696 (R-AG-0) and ERR10966712 (R-AL-0) get their own donor person keys; disease "none"; recipient covariates NA; timepoint "pre-conditioning"; day NA. IDX sample ERR10966617 (M-AI-1) keeps M-AI's person; timepoint "pre-conditioning"; day NA. POST ("35+", 23 samples) -> day NA, timepoint "follow-up". `orberg_person_key()` and the DONOR / IDX / POST logic are factored so an eventual OrbergSJ harmonizer can reuse them unchanged. |
+| Spindelboeck | `spindelboek_meta_qiime.tsv`. person from `spindelboeck_person_key(df)` (recipients -> Patient; linked donors -> `<Patient>-donor-<fmt_cycle>`; unlinked donors (cases 40, 50) -> `donor-1` / `donor-2` from `sample_title`); age from `age`; sex from `sex`; disease from `diagnosis` through `disease_labels`; `sample_source` directly from `sample_type` (`patient` / `donor`); `sample_day_rel_transplant` = numeric `Time` where it is an exact integer day; `sample_date` NA. | All 28 donor runs collapse to 14 distinct donor persons (14 specimens in duplicate). Donor rows: disease "none", day NA, timepoint "pre-conditioning". "<N" rows (86): day NA, timepoint "follow-up" by design (every N in the TSV is >= 35, so the upper bound is in follow-up; the paper's post-FMT design puts the lower bound in follow-up too). Patient E's days are relative to the second HSCT and used as recorded. |
+
+### Decisions taken along the way
+
+- **`disease_labels` key renamed `orbergmo` -> `orberg`.** The round 2
+  rows were originally keyed `orbergmo`; renamed to match `study_labels`
+  (`orberg`). OrbergSJ, when it arrives, will take its own key
+  (`orbergsj`) because its canonical label is distinct (CLAUDE.md held
+  `#332288` for it).
+- **Study key for the shared disease pipeline matches the folder family
+  but not the folder spelling.** `study_labels[["jarosch"]]` = `Jarosch`
+  (folder `Jarosch2023`); `spindelboeck` -> `Spindelboeck` (folder
+  `Spindelboek2021` misspells the author); `orberg` -> `Orberg` (folder
+  `OrbergMO2024`). `Functions/study_colors.R` already maps the folder
+  spellings through `study_aliases`.
+- **Round 2 crosswalks are built from a synthetic person key, not from
+  the raw Patient column.** The Liu convention (one sequential
+  `Liu_NN` per distinct `host_subject_id`) extends naturally if the key
+  carries donor information. Each cohort has a `<study>_person_key()`
+  helper so the key is computed once and used both by
+  `make_person_crosswalk()` (in `harmonize_all`) and by
+  `lookup_person()` (in each `harmonize_<study>()`).
+- **`harmonize_all` round 2 arguments are optional** (`NULL` default),
+  so callers that do not supply a round 2 raw table (`Merging_Metadata.qmd`
+  before Sophie regenerates the Jarosch TSV, or test fixtures) still
+  work. When all three are passed, nine cohorts are harmonized.
+- **Jarosch unmapped rows stay `sample_source = "patient"`.** No donors
+  in Jarosch; the 12 unmapped rows are presumptive patients that the
+  DUMMY mapping did not assign a stool. `person` is NA via
+  `lookup_person()` (the key is NA), which lets the QA tables identify
+  them in the usual way. Labelled PROVISIONAL in the code comment so
+  the clinical columns are not trusted until the authors' mapping
+  replaces the DUMMY.
+- **Spindelboeck "<N" rows get "follow-up" by design, not by day
+  arithmetic.** Smallest N in the TSV is 35, so even the upper bound
+  (`harmonize_timepoint(34)` = follow-up) places every row in
+  follow-up. The user prompt's "if a bound does not determine a single
+  bin, stop and ask" safety condition does not fire here — every bound
+  determines follow-up.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the nine real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 304 checks** (271 before; 33 new covering the three
+round 2 cohorts' core columns, donor / IDX / POST / `<N` placeholder
+rows, person keys, and the Jarosch DUMMY mapping block).
+
+Observed:
+
+```
+Rows per study: Artacho 172, DAmico 104, Fujimoto 315, Ingham 97,
+Liu 79, Vallet 118, Jarosch 53, Orberg 269, Spindelboeck 206
+                                                  (total 1413)
+
+Round 2 sample_source counts:
+   Jarosch      patient  53
+   Orberg       donor     2  (ERR10966696 R-AG-0, ERR10966712 R-AL-0)
+   Orberg       patient 267
+   Spindelboeck donor    28  -> 14 distinct donor persons
+   Spindelboeck patient 178
+
+Round 2 timepoint counts:
+   Jarosch      engraftment     10
+   Jarosch      follow-up       31
+   Jarosch      <NA>            12   (unmapped DUMMY rows)
+   Orberg       conditioning    65   (day -7)
+   Orberg       engraftment     22   (day 14)
+   Orberg       follow-up       97   (23 POST + day 28 51 + day 21 23)
+   Orberg       pre-conditioning 3   (2 DONOR + 1 IDX)
+   Orberg       pre-engraftment 65   (day 7)
+   Orberg       transplant      17   (day 0)
+   Spindelboeck follow-up      178   (92 numeric + 86 "<N")
+   Spindelboeck pre-conditioning 28  (donor rows)
+
+Jarosch mapping status:
+   DUMMY / FALSE 12 (unmapped)
+   DUMMY / TRUE  41 (mapped)
+```
+
+**Workbook edits still owed.**
+
+- `Canonical_Schema`: no new columns at this stage; only add a note on
+  `sample_day_rel_transplant` that Jarosch days are approximate biopsy
+  days, Spindelboeck "<N" and Orberg "35+" / "-50" / "-25" are mapped to
+  NA, and Orberg IDX keeps NA.
+- `Value_Map`: add round 2 rows for `sample_source` (Orberg DONOR,
+  Spindelboeck donor from `sample_type`), `person` (donor-key
+  conventions per the per-study rules table above), `timepoint` (DONOR
+  / IDX / POST / "<N" overrides), `disease` (the `disease_labels` rows
+  for `jarosch`, `orberg`, `spindelboeck`), `sex` (Orberg 0 / 1
+  mapping), `age` (Jarosch `age_years` = band midpoint).
+- `Harmonization_Summary`:
+  - Jarosch: new row — mapping provisional (DUMMY), sample_date NA,
+    biopsy day = approximate sample day.
+  - Orberg: new row — DONOR / IDX / POST timing rules; 011a/011b style
+    person-key trick inherited (DONOR gets `-donor` suffix).
+  - Spindelboeck: new row — 14 donor specimens in duplicate, "<N"
+    rows go to follow-up by design.
+- Per-study sheets (`Jarosch`, `Orberg`, `Spindelboeck`): populate the
+  `harmonized_name` / `harmonized_values` for the core columns; leave
+  the C3 rows blank until the family prompts fill them.
+- `MERGE NOTE` on the Jarosch `mapping_source` row: the DUMMY mapping
+  is fixed-seed random and is not fit for analysis; `Merging_Metadata.qmd`
+  refuses to write `merged_metadata.tsv` while any Jarosch row is
+  DUMMY (behaviour to add at C6, once this is wired in).

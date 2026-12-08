@@ -133,6 +133,40 @@ check("secondary outcomes appear at end of target_cols in correct order",
         all(!is.na(idx)) && all(diff(idx) == 1L)
       })
 
+# Round 2 wiring (2026-12-07): Jarosch / Orberg / Spindelboeck present in
+# study_labels and person_prefixes.
+check("study_labels contains Jarosch / Orberg / Spindelboeck",
+      all(c("Jarosch", "Orberg", "Spindelboeck") %in% study_labels))
+check("person_prefixes mirrors study_labels for the round 2 cohorts",
+      identical(unname(person_prefixes[c("jarosch", "orberg", "spindelboeck")]),
+                c("Jarosch", "Orberg", "Spindelboeck")))
+
+# Round 2 person-key helpers.
+check("orberg_person_key suffixes DONOR rows with -donor",
+      identical(
+        orberg_person_key(tibble(
+          Patient   = c("R-AG", "R-AL", "M-AI", "M-AI"),
+          Timepoint = c("DONOR", "DONOR", "IDX", "COND")
+        )),
+        c("R-AG-donor", "R-AL-donor", "M-AI", "M-AI")
+      ))
+check("spindelboeck_person_key: linked donors use <Patient>-donor-<fmt>, unlinked use donor-N",
+      identical(
+        spindelboeck_person_key(tibble(
+          Patient      = c("A", "A", NA, NA, "B"),
+          sample_type  = c("donor", "donor", "donor", "donor", "patient"),
+          fmt_cycle    = c("FMT2", "FMT4", NA, NA, NA),
+          sample_title = c("aGvHD_donor-FMT2", "aGvHD_donor-FMT4",
+                           "aGvHD_donor-1", "aGvHD_donor-2", "A_baseline")
+        )),
+        c("A-donor-FMT2", "A-donor-FMT4", "donor-1", "donor-2", "B")
+      ))
+check("jarosch_person_key is Patient with NA preserved",
+      identical(
+        jarosch_person_key(tibble(Patient = c("Patient 56", NA, "Patient 60"))),
+        c("Patient 56", NA, "Patient 60")
+      ))
+
 # =============================================================================
 # Part 2: end-to-end against the real metadata
 # =============================================================================
@@ -175,12 +209,15 @@ cat("\n=== Part 2: end-to-end on real metadata ===\n")
 
 root <- Sys.getenv("ODSI_ROOT", unset = ".")
 paths <- c(
-  artacho  = "Artacho2024/Metadata/artacho_meta_qiime.tsv",
-  damico   = "DAmico2019/Metadata/damico_meta_qiime.tsv",
-  fujimoto = "Fujimoto2024/Metadata/fuji_meta_qiime.tsv",
-  ingham   = "Ingham2019/Metadata/ingham_meta_qiime.tsv",
-  liu      = "Liu2017/Metadata/liu_meta_qiime.tsv",
-  vallet   = "Vallet2023/Metadata/vallet_meta_qiime.tsv"
+  artacho      = "Artacho2024/Metadata/artacho_meta_qiime.tsv",
+  damico       = "DAmico2019/Metadata/damico_meta_qiime.tsv",
+  fujimoto     = "Fujimoto2024/Metadata/fuji_meta_qiime.tsv",
+  ingham       = "Ingham2019/Metadata/ingham_meta_qiime.tsv",
+  liu          = "Liu2017/Metadata/liu_meta_qiime.tsv",
+  vallet       = "Vallet2023/Metadata/vallet_meta_qiime.tsv",
+  jarosch      = "Jarosch2023/Metadata/jarosch_meta_qiime.tsv",
+  orberg       = "OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv",
+  spindelboeck = "Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv"
 )
 full <- file.path(root, paths)
 
@@ -196,7 +233,9 @@ if (!all(file.exists(full))) {
   res <- harmonize_all(
     artacho_raw = raw$artacho, damico_raw = raw$damico,
     fujimoto_raw = raw$fujimoto, ingham_raw = raw$ingham,
-    liu_raw = raw$liu, vallet_raw = raw$vallet
+    liu_raw = raw$liu, vallet_raw = raw$vallet,
+    jarosch_raw = raw$jarosch, orberg_raw = raw$orberg,
+    spindelboeck_raw = raw$spindelboeck
   )
   md <- res$metadata
   qa <- res$qa
@@ -212,13 +251,16 @@ if (!all(file.exists(full))) {
     if (!ok) print(head(as.data.frame(qa[[nm]]), 10))
   }
 
-  # Ingham's only row missing a timepoint is the blank extraction control
-  # ERR2666947 (sample_source = "control"). It is the only sample allowed to
-  # lack a timepoint.
-  check("the only sample missing a timepoint is Ingham's blank control ERR2666947",
+  # Samples legitimately missing a timepoint (2026-12-07): Ingham's blank
+  # control ERR2666947 (sample_source = "control"), plus 12 Jarosch rows
+  # whose DUMMY mapping assigned no stool_id. Every other sample must have
+  # a timepoint.
+  check("only Ingham's blank control and Jarosch unmapped rows lack a timepoint",
         {
           miss <- qa$missing_timepoint_samples
-          nrow(miss) == 1 && miss$`sample-id`[1] == "ERR2666947"
+          nrow(miss) == 1 + 12 &&
+            "ERR2666947" %in% miss$`sample-id` &&
+            sum(miss$study == study_labels[["jarosch"]]) == 12
         })
 
   check("column order matches target_cols", identical(names(md), target_cols))
@@ -296,17 +338,23 @@ if (!all(file.exists(full))) {
   check("QA unmapped_disease_values is empty", nrow(qa$unmapped_disease_values) == 0)
   if (nrow(qa$unmapped_disease_values) > 0) print(as.data.frame(qa$unmapped_disease_values))
   check("QA noncanonical_disease_values is empty", nrow(qa$noncanonical_disease_values) == 0)
-  check("only Ingham's blank control row (ERR2666947) has no disease",
-        all(is.na(md$person[is.na(md$disease)])) && sum(is.na(md$disease)) == 1)
+  check("rows with no disease are Ingham's blank control + Jarosch unmapped rows",
+        {
+          no_disease <- md[is.na(md$disease), ]
+          all(is.na(no_disease$person)) &&
+            sum(no_disease$study == study_labels[["ingham"]]) == 1 &&
+            sum(no_disease$study == study_labels[["jarosch"]]) == 12 &&
+            nrow(no_disease) == 13
+        })
   disease_xtab <- bind_rows(lapply(names(disease_source_columns), function(k) {
     tibble(study = study_labels[[k]],
            `sample-id` = as.character(ensure_sample_id(raw[[k]])[["sample-id"]]),
            source = disease_source_key_for(raw[[k]], k))
   })) %>%
-    inner_join(md %>% select(`sample-id`, disease), by = "sample-id") %>%
-    filter(!is.na(source)) %>%
+    inner_join(md %>% select(`sample-id`, disease, sample_source), by = "sample-id") %>%
+    filter(!is.na(source), sample_source == "patient") %>%
     distinct(study, source, disease)
-  check("each study's source label maps to exactly one harmonized value",
+  check("each study's source label maps to exactly one harmonized value (patients only)",
         !any(duplicated(disease_xtab[, c("study", "source")])))
   cat("  disease cross-tab (study / source -> harmonized):\n")
   print(as.data.frame(arrange(disease_xtab, study, source)), row.names = FALSE)
@@ -1398,6 +1446,205 @@ if (!all(file.exists(full))) {
   print(as.data.frame(qa$end_observation_coverage), row.names = FALSE)
   cat("\n  --- timepoint by study ---\n")
   print(as.data.frame(qa$timepoint_by_study), row.names = FALSE)
+
+  # ==========================================================================
+  # Round 2 cohorts: core columns only (Jarosch, Orberg, Spindelboeck).
+  # Variable families beyond the core set are intentionally NA until C3.
+  # ==========================================================================
+  cat("\n=== Part 2b: round 2 cohorts (core columns) ===\n")
+
+  jaro <- md[md$study == study_labels[["jarosch"]], ]
+  orb  <- md[md$study == study_labels[["orberg"]], ]
+  spin <- md[md$study == study_labels[["spindelboeck"]], ]
+
+  # --- Row counts and study labels -----------------------------------------
+  check("Jarosch harmonized 53 rows",      nrow(jaro) == 53L)
+  check("Orberg harmonized 269 rows",      nrow(orb)  == 269L)
+  check("Spindelboeck harmonized 206 rows", nrow(spin) == 206L)
+  check("Round 2 study labels are Jarosch / Orberg / Spindelboeck",
+        all(c("Jarosch", "Orberg", "Spindelboeck") %in% unique(md$study)))
+
+  # --- sample_source --------------------------------------------------------
+  check("Orberg sample_source: 2 donor, 267 patient (DONOR rows R-AG-0 / R-AL-0)",
+        {
+          tab <- table(orb$sample_source)
+          identical(as.integer(tab[c("donor", "patient")]), c(2L, 267L))
+        })
+  check("Spindelboeck sample_source: 28 donor, 178 patient",
+        {
+          tab <- table(spin$sample_source)
+          identical(as.integer(tab[c("donor", "patient")]), c(28L, 178L))
+        })
+  check("Jarosch sample_source is 'patient' for every row (no donors in Jarosch)",
+        all(jaro$sample_source == "patient"))
+
+  # --- Orberg placeholder / donor / IDX rows --------------------------------
+  orb_donor_ids <- c("ERR10966696", "ERR10966712")
+  check("Orberg DONOR samples ERR10966696 / ERR10966712 are sample_source 'donor'",
+        all(orb$sample_source[orb$`sample-id` %in% orb_donor_ids] == "donor"))
+  check("Orberg DONOR samples get a distinct donor person (not the recipient's)",
+        {
+          r_ag_patient <- orb$person[raw$orberg$Patient == "R-AG" &
+                                       raw$orberg$Timepoint != "DONOR"]
+          r_al_patient <- orb$person[raw$orberg$Patient == "R-AL" &
+                                       raw$orberg$Timepoint != "DONOR"]
+          r_ag_donor <- orb$person[orb$`sample-id` == "ERR10966696"]
+          r_al_donor <- orb$person[orb$`sample-id` == "ERR10966712"]
+          length(unique(r_ag_patient)) == 1 &&
+            length(unique(r_al_patient)) == 1 &&
+            r_ag_donor != r_ag_patient[1] &&
+            r_al_donor != r_al_patient[1]
+        })
+  check("Orberg DONOR rows have NA age/sex, disease 'none', day NA, timepoint pre-conditioning",
+        {
+          d <- orb[orb$`sample-id` %in% orb_donor_ids, ]
+          all(is.na(d$age)) && all(is.na(d$sex)) &&
+            all(d$disease == "none") &&
+            all(is.na(d$sample_day_rel_transplant)) &&
+            all(d$timepoint == "pre-conditioning")
+        })
+  check("Orberg IDX row ERR10966617 keeps M-AI's person, day NA, timepoint pre-conditioning",
+        {
+          m_ai_patient_persons <- unique(orb$person[raw$orberg$Patient == "M-AI" &
+                                                      raw$orberg$Timepoint != "IDX"])
+          idx <- orb[orb$`sample-id` == "ERR10966617", ]
+          length(m_ai_patient_persons) == 1 &&
+            idx$person == m_ai_patient_persons &&
+            is.na(idx$sample_day_rel_transplant) &&
+            idx$timepoint == "pre-conditioning" &&
+            idx$sample_source == "patient"
+        })
+
+  # --- Orberg POST ("35+") samples -----------------------------------------
+  check("Orberg POST ('35+') samples: 23 rows, day NA, timepoint 'follow-up'",
+        {
+          post <- raw$orberg$Day == "35+"
+          sum(post) == 23L &&
+            all(is.na(orb$sample_day_rel_transplant[post])) &&
+            all(orb$timepoint[post] == "follow-up")
+        })
+
+  # --- Orberg numeric days: harmonize_timepoint applied ---------------------
+  check("Orberg non-placeholder numeric days reproduce harmonize_timepoint",
+        {
+          # Exclude DONOR / IDX / POST / NA days.
+          day_raw <- raw$orberg$Day
+          numeric_rows <- !day_raw %in% c("-50", "-25", "35+") & !is.na(day_raw)
+          expected <- harmonize_timepoint(as.numeric(day_raw[numeric_rows]))
+          all(orb$timepoint[numeric_rows] == expected)
+        })
+
+  # --- Spindelboeck timing --------------------------------------------------
+  check("Spindelboeck '<N' rows: 86, day NA, timepoint 'follow-up'",
+        {
+          lt <- grepl("^<", raw$spindelboeck$Time) & raw$spindelboeck$sample_type == "patient"
+          sum(lt) == 86L &&
+            all(is.na(spin$sample_day_rel_transplant[lt])) &&
+            all(spin$timepoint[lt] == "follow-up")
+        })
+  check("Spindelboeck numeric Time rows map day = Time and timepoint via shared rule",
+        {
+          num_rows <- !is.na(suppressWarnings(as.numeric(raw$spindelboeck$Time))) &
+            raw$spindelboeck$sample_type == "patient"
+          days_expected <- as.numeric(raw$spindelboeck$Time[num_rows])
+          days_obs <- as.numeric(spin$sample_day_rel_transplant[num_rows])
+          identical(days_obs, days_expected) &&
+            all(spin$timepoint[num_rows] == harmonize_timepoint(days_expected))
+        })
+
+  # --- Spindelboeck donor persons share across duplicate runs --------------
+  check("Spindelboeck 28 donor runs collapse to 14 distinct donor persons",
+        {
+          donor_persons <- unique(spin$person[spin$sample_source == "donor"])
+          length(donor_persons) == 14L
+        })
+  check("Spindelboeck donor rows: disease 'none', timepoint pre-conditioning, day NA",
+        {
+          d <- spin[spin$sample_source == "donor", ]
+          all(d$disease == "none") &&
+            all(d$timepoint == "pre-conditioning") &&
+            all(is.na(d$sample_day_rel_transplant))
+        })
+  check("Spindelboeck unlinked donor runs (cases 40, 50) get donor-1 / donor-2 keys",
+        {
+          case40 <- spin$person[raw$spindelboeck$case == 40 &
+                                  raw$spindelboeck$sample_type == "donor"]
+          case50 <- spin$person[raw$spindelboeck$case == 50 &
+                                  raw$spindelboeck$sample_type == "donor"]
+          length(unique(case40)) == 1 && length(unique(case50)) == 1 &&
+            case40[1] != case50[1]
+        })
+
+  # --- Jarosch mapping and core columns -------------------------------------
+  check("Jarosch unmapped rows (stool_id NA) have person NA and clinical NA",
+        {
+          unmapped <- is.na(raw$jarosch$stool_id)
+          all(is.na(jaro$person[unmapped])) &&
+            all(is.na(jaro$age[unmapped])) &&
+            all(is.na(jaro$sex[unmapped])) &&
+            all(is.na(jaro$disease[unmapped])) &&
+            all(is.na(jaro$sample_day_rel_transplant[unmapped])) &&
+            all(is.na(jaro$timepoint[unmapped]))
+        })
+  check("Jarosch mapped rows have non-NA person and non-NA day",
+        {
+          mapped <- !is.na(raw$jarosch$stool_id)
+          sum(mapped) == 41L &&
+            all(!is.na(jaro$person[mapped])) &&
+            all(!is.na(jaro$sample_day_rel_transplant[mapped]))
+        })
+  check("Jarosch sample_day_rel_transplant = `d after aHSCT`",
+        {
+          mapped <- !is.na(raw$jarosch$stool_id)
+          expected <- as.character(as.numeric(raw$jarosch$`d after aHSCT`[mapped]))
+          identical(jaro$sample_day_rel_transplant[mapped], expected)
+        })
+  check("Jarosch sample_date is NA (collection_date is a year only)",
+        all(is.na(jaro$sample_date)))
+  check("Jarosch age reproduces age_years (band midpoint)",
+        {
+          mapped <- !is.na(raw$jarosch$stool_id)
+          identical(as.numeric(jaro$age[mapped]),
+                    as.numeric(raw$jarosch$age_years[mapped]))
+        })
+
+  # --- Jarosch DUMMY mapping block (mapping-dependent) ----------------------
+  # Every assertion below depends on the current DUMMY stool-to-run assignment
+  # and will stop being true once Sophie drops in the authors' mapping.
+  cat("\n  --- Jarosch DUMMY mapping block (results WILL change when the authors' mapping arrives) ---\n")
+  check("Jarosch mapping is currently ALL DUMMY (41 mapped, 12 unmapped)",
+        {
+          status <- qa$jarosch_mapping_status
+          dummy_mapped   <- status$n[status$mapping_source == "DUMMY" & status$mapped]
+          dummy_unmapped <- status$n[status$mapping_source == "DUMMY" & !status$mapped]
+          length(dummy_mapped) == 1 && dummy_mapped == 41L &&
+            length(dummy_unmapped) == 1 && dummy_unmapped == 12L
+        })
+
+  # --- Round 2 disease coverage --------------------------------------------
+  check("Every Orberg Disease label maps to a canonical value (plus 'none' for donors)",
+        all(na.omit(orb$disease) %in% canonical_disease_values))
+  check("Every Spindelboeck diagnosis label maps to a canonical value",
+        all(na.omit(spin$disease) %in% canonical_disease_values))
+  check("Every Jarosch Diagnosis label maps to a canonical value",
+        all(na.omit(jaro$disease) %in% canonical_disease_values))
+  check("Round 2 unmapped_disease_values is empty",
+        {
+          round2 <- qa$unmapped_disease_values[qa$unmapped_disease_values$study %in%
+            c("Jarosch", "Orberg", "Spindelboeck"), ]
+          nrow(round2) == 0L
+        })
+
+  cat("\n  --- round 2 sample_source counts ---\n")
+  print(as.data.frame(dplyr::count(md[md$study %in%
+    c("Jarosch", "Orberg", "Spindelboeck"), ], study, sample_source, name = "n")),
+    row.names = FALSE)
+  cat("\n  --- round 2 timepoint counts ---\n")
+  print(as.data.frame(dplyr::count(md[md$study %in%
+    c("Jarosch", "Orberg", "Spindelboeck"), ], study, timepoint, name = "n")),
+    row.names = FALSE)
+  cat("\n  --- Jarosch mapping status ---\n")
+  print(as.data.frame(qa$jarosch_mapping_status), row.names = FALSE)
 }
 
 cat(sprintf("\n%s (%d failure%s)\n",

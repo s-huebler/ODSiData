@@ -133,23 +133,33 @@ sample_source_levels <- c("patient", "donor", "control")
 # 2026-08-19; it was dropped so every cohort labels the same way and plots can
 # look colors up directly. Edit these constants if you prefer year suffixes.
 study_labels <- c(
-  artacho = "Artacho",
-  damico = "DAmico",
-  fujimoto = "Fujimoto",
-  ingham = "Ingham",
-  liu = "Liu",
-  vallet = "Vallet"
+  artacho      = "Artacho",
+  damico       = "DAmico",
+  fujimoto     = "Fujimoto",
+  ingham       = "Ingham",
+  liu          = "Liu",
+  vallet       = "Vallet",
+  # Round 2 (wired in 2026-12-07). Canonical labels decided 2026-10-28:
+  # the folder `OrbergMO2024` emits `Orberg` (held `#332288` for a future
+  # OrbergSJ cohort with a distinct label); the folder `Spindelboek2021`
+  # misspells the author but the canonical label is `Spindelboeck`.
+  jarosch      = "Jarosch",
+  orberg       = "Orberg",
+  spindelboeck = "Spindelboeck"
 )
 
 # Person prefixes are deliberately separate from study labels so Liu2017 can
 # produce person IDs such as Liu_01.
 person_prefixes <- c(
-  artacho = "Artacho",
-  damico = "DAmico",
-  fujimoto = "Fujimoto",
-  ingham = "Ingham",
-  liu = "Liu",
-  vallet = "Vallet"
+  artacho      = "Artacho",
+  damico       = "DAmico",
+  fujimoto     = "Fujimoto",
+  ingham       = "Ingham",
+  liu          = "Liu",
+  vallet       = "Vallet",
+  jarosch      = "Jarosch",
+  orberg       = "Orberg",
+  spindelboeck = "Spindelboeck"
 )
 
 # Coerce to character, add any missing target columns as NA, and order columns.
@@ -344,7 +354,7 @@ harmonize_timepoint <- function(day) {
 # label without a row returns NA and is listed by the QA table
 # unmapped_disease_values, so a new label can never pass through silently.
 # Abbreviation keys come from each paper (cited in the note column); the
-# round 2 rows (jarosch, orbergmo, spindelboeck) are ready for when those
+# round 2 rows (jarosch, orberg, spindelboeck) are ready for when those
 # studies are wired in.
 #
 # Source columns: Artacho Disease; DAmico Diagnosis; Fujimoto Disease; Ingham
@@ -431,26 +441,26 @@ disease_labels <- tribble(
   "jarosch",      "MDS/MPN",                                 "myelodysplastic/myeloproliferative neoplasm",                         "",
   "jarosch",      "MPN",                                     "myeloproliferative neoplasm",                                         "",
   "jarosch",      "T-NHL",                                   "T-cell non-Hodgkin lymphoma",                                         "",
-  "orbergmo",     "ALL",                                     "acute lymphoblastic leukemia",                                        "",
-  "orbergmo",     "AML",                                     "acute myeloid leukemia",                                              "",
-  "orbergmo",     "BPDCN",                                   "blastic plasmacytoid dendritic cell neoplasm",                        "",
-  "orbergmo",     "CAEBV/Immunodeficiency",                  "chronic active Epstein-Barr virus infection / immunodeficiency",      "",
-  "orbergmo",     "CLL",                                     "chronic lymphocytic leukemia",                                        "",
-  "orbergmo",     "CML",                                     "chronic myeloid leukemia",                                            "",
-  "orbergmo",     "CMML",                                    "chronic myelomonocytic leukemia",                                     "",
-  "orbergmo",     "MDS",                                     "myelodysplastic syndrome",                                            "",
-  "orbergmo",     "MDS/MPN",                                 "myelodysplastic/myeloproliferative neoplasm",                         "",
-  "orbergmo",     "MM",                                      "multiple myeloma",                                                    "",
-  "orbergmo",     "Myelom",                                  "multiple myeloma",                                                    "German",
-  "orbergmo",     "MPS",                                     "myeloproliferative neoplasm",                                         "myeloproliferative syndrome",
-  "orbergmo",     "Myelofibrose",                            "myelofibrosis",                                                       "German",
-  "orbergmo",     "Myelosarkom",                             "myeloid sarcoma",                                                     "German",
-  "orbergmo",     "NHL",                                     "non-Hodgkin lymphoma",                                                "",
-  "orbergmo",     "OMF",                                     "primary myelofibrosis",                                               "German Osteomyelofibrose",
-  "orbergmo",     "OMF nach ET",                             "post-essential thrombocythemia myelofibrosis",                        "German: OMF after ET",
-  "orbergmo",     "T-NHL",                                   "T-cell non-Hodgkin lymphoma",                                         "",
-  "orbergmo",     "T-PLL",                                   "T-cell prolymphocytic leukemia",                                      "",
-  "orbergmo",     "sAA",                                     "severe aplastic anemia",                                              "",
+  "orberg",     "ALL",                                     "acute lymphoblastic leukemia",                                        "",
+  "orberg",     "AML",                                     "acute myeloid leukemia",                                              "",
+  "orberg",     "BPDCN",                                   "blastic plasmacytoid dendritic cell neoplasm",                        "",
+  "orberg",     "CAEBV/Immunodeficiency",                  "chronic active Epstein-Barr virus infection / immunodeficiency",      "",
+  "orberg",     "CLL",                                     "chronic lymphocytic leukemia",                                        "",
+  "orberg",     "CML",                                     "chronic myeloid leukemia",                                            "",
+  "orberg",     "CMML",                                    "chronic myelomonocytic leukemia",                                     "",
+  "orberg",     "MDS",                                     "myelodysplastic syndrome",                                            "",
+  "orberg",     "MDS/MPN",                                 "myelodysplastic/myeloproliferative neoplasm",                         "",
+  "orberg",     "MM",                                      "multiple myeloma",                                                    "",
+  "orberg",     "Myelom",                                  "multiple myeloma",                                                    "German",
+  "orberg",     "MPS",                                     "myeloproliferative neoplasm",                                         "myeloproliferative syndrome",
+  "orberg",     "Myelofibrose",                            "myelofibrosis",                                                       "German",
+  "orberg",     "Myelosarkom",                             "myeloid sarcoma",                                                     "German",
+  "orberg",     "NHL",                                     "non-Hodgkin lymphoma",                                                "",
+  "orberg",     "OMF",                                     "primary myelofibrosis",                                               "German Osteomyelofibrose",
+  "orberg",     "OMF nach ET",                             "post-essential thrombocythemia myelofibrosis",                        "German: OMF after ET",
+  "orberg",     "T-NHL",                                   "T-cell non-Hodgkin lymphoma",                                         "",
+  "orberg",     "T-PLL",                                   "T-cell prolymphocytic leukemia",                                      "",
+  "orberg",     "sAA",                                     "severe aplastic anemia",                                              "",
   "spindelboeck", "AML",                                     "acute myeloid leukemia",                                              "",
   "spindelboeck", "MDS",                                     "myelodysplastic syndrome",                                            "",
   "spindelboeck", "Multiple myeloma",                        "multiple myeloma",                                                    "",
@@ -465,12 +475,15 @@ disease_labels <- tribble(
 # specific than diagnosis2 and mapped (one patient: diagnosis2 "AML",
 # diag.other "SARCOME GRANULOCYTAIRE" -> myeloid sarcoma).
 disease_source_columns <- list(
-  artacho  = "Disease",
-  damico   = "Diagnosis",
-  fujimoto = "Disease",
-  ingham   = "disease",
-  liu      = "disease",
-  vallet   = c("diag.other", "diagnosis2")
+  artacho      = "Disease",
+  damico       = "Diagnosis",
+  fujimoto     = "Disease",
+  ingham       = "disease",
+  liu          = "disease",
+  vallet       = c("diag.other", "diagnosis2"),
+  jarosch      = "Diagnosis",
+  orberg       = "Disease",
+  spindelboeck = "diagnosis"
 )
 
 # Cleaned lookup key: clean_chr() plus removal of the invisible U+200E mark.
@@ -1723,6 +1736,239 @@ harmonize_vallet <- function(df, person_crosswalk) {
   out
 }
 
+# =============================================================================
+# Round 2 cohorts
+#
+# Wired into harmonize_all() 2026-12-07 at C2 (wiring + core columns only).
+# C3 variable families (outcomes, conditioning, prophylaxis, engraftment, end
+# of observation, secondary outcomes, nutrition) will be filled in in later
+# prompts; until then every non-core target column is left to to_schema() as
+# NA.
+#
+# Donor rows follow the Liu / Orberg / Spindelboek donor convention: donor
+# gets a person ID of its own (distinct from the recipient's), recipient
+# covariates and outcomes NA, disease and transplant_type "none",
+# sample_day_rel_transplant NA, timepoint "pre-conditioning".
+#
+# Each cohort defines a <study>_person_key() helper so the harmonize_all()
+# crosswalk construction and the per-cohort transmute() stay in sync.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Orberg (folder OrbergMO2024)
+#
+# person keying:
+#   - DONOR samples (Timepoint == "DONOR"; ERR10966696 R-AG-0,
+#     ERR10966712 R-AL-0) are stool from the recipient's stem cell donor,
+#     deposited under the recipient's ID. The donor gets its own key
+#     "<Recipient>-donor" so the sequential crosswalk yields a separate
+#     Orberg_NN from the recipient.
+#   - IDX sample ERR10966617 (M-AI-1) is the recipient M-AI's own sample
+#     collected before conditioning; it keeps M-AI's Patient key.
+#   - Every other row keys on Patient.
+#
+# The helper is factored out of harmonize_orberg so an eventual OrbergSJ
+# harmonizer can reuse it unchanged.
+# -----------------------------------------------------------------------------
+orberg_person_key <- function(df) {
+  patient    <- clean_chr(df[["Patient"]])
+  timepoint  <- str_to_upper(clean_chr(df[["Timepoint"]]))
+  if_else(timepoint == "DONOR", paste0(patient, "-donor"), patient)
+}
+
+harmonize_orberg <- function(df, person_crosswalk) {
+  df <- ensure_sample_id(df)
+  timepoint_raw <- str_to_upper(clean_chr(df[["Timepoint"]]))
+  is_donor <- timepoint_raw == "DONOR"
+  # Day as a character column so "35+" can round-trip. Numeric days are
+  # extracted for both sample_day_rel_transplant and the timepoint bin;
+  # the placeholder -50 (DONOR) and -25 (IDX) are sort keys, not days, and
+  # are masked to NA. "35+" (POST, 23 samples; 15 patients; the paper's
+  # d >= 35 pool) is also NA on the day.
+  day_raw <- clean_chr(df[["Day"]])
+  day_num <- suppressWarnings(as.numeric(day_raw))
+  is_post <- day_raw == "35+"
+  is_idx <- timepoint_raw == "IDX"
+  sample_day_orberg <- case_when(
+    is_donor | is_idx | is_post ~ NA_real_,
+    TRUE                        ~ day_num
+  )
+  # Timepoint overrides: DONOR / IDX -> pre-conditioning (donor pre-collection
+  # or baseline before COND at day -7); POST "35+" -> follow-up (per the
+  # 2026-12-03 decision). Every other row goes through the shared day rule.
+  sample_timepoint_orberg <- case_when(
+    is_donor | is_idx ~ "pre-conditioning",
+    is_post            ~ "follow-up",
+    TRUE               ~ harmonize_timepoint(sample_day_orberg)
+  )
+  sample_source_orberg <- if_else(is_donor, "donor", "patient")
+  # Male_Sex is 1 = male, 0 = female.
+  sex_orberg <- case_when(
+    is.na(df[["Male_Sex"]])     ~ NA_character_,
+    df[["Male_Sex"]] == 1       ~ "male",
+    df[["Male_Sex"]] == 0       ~ "female",
+    TRUE                         ~ NA_character_
+  )
+  # Donor rows: NA recipient covariates and outcomes; disease "none".
+  age_orberg <- if_else(is_donor, NA_real_, as_num(df[["Patient_Age"]]))
+  sex_orberg <- if_else(is_donor, NA_character_, sex_orberg)
+
+  out <- df %>%
+    transmute(
+      `sample-id` = as.character(.data[["sample-id"]]),
+      study = study_labels[["orberg"]],
+      person = lookup_person(orberg_person_key(df), person_crosswalk,
+                              study_labels[["orberg"]]),
+      sample_source = sample_source_orberg,
+      timepoint = sample_timepoint_orberg,
+      sex = sex_orberg,
+      age = age_orberg,
+      disease = harmonize_disease(disease_source_key_for(df, "orberg"),
+                                   "orberg", donor = is_donor),
+      sample_day_rel_transplant = sample_day_orberg
+    ) %>%
+    to_schema()
+
+  assert_sample_ids_preserved(df, out, study_labels[["orberg"]])
+  out
+}
+
+# -----------------------------------------------------------------------------
+# Spindelboek (folder Spindelboek2021, canonical label Spindelboeck)
+#
+# person keying:
+#   - Recipients key on Patient (A-J).
+#   - FMT stool donors (sample_type == "donor") key on the donor specimen:
+#       - Linked (Patient non-NA): "<Patient>-donor-<fmt_cycle>", because one
+#         patient's FMTs may come from different stool donors and the
+#         duplicate runs of one specimen share a person.
+#       - Unlinked (cases 40, 50; no Patient): "donor-1" / "donor-2" from the
+#         sample_title.
+#
+# Days:
+#   - Time is either an exact integer day or "<N" (86 rows, N 35-525).
+#     Numeric Time -> harmonize_timepoint(day). "<N" rows: day NA, timepoint
+#     "follow-up" — all N >= 35 so harmonize_timepoint(N-1) is follow-up
+#     for every bound, and the design places post-FMT1 samples after aGVHD
+#     onset so the lower bound cannot realistically land before follow-up
+#     either. Donor rows have no Time and get timepoint "pre-conditioning".
+#   - Patient E had two allogeneic HSCTs; day 0 is the second. The TSV's
+#     days are already relative to E's second HSCT (see the 2026-12-03
+#     bullet in CLAUDE.md) and are used as recorded.
+# -----------------------------------------------------------------------------
+spindelboeck_person_key <- function(df) {
+  patient    <- clean_chr(df[["Patient"]])
+  stype      <- str_to_lower(clean_chr(df[["sample_type"]]))
+  fmt_cycle  <- clean_chr(df[["fmt_cycle"]])
+  title      <- clean_chr(df[["sample_title"]])
+  is_donor   <- stype == "donor"
+  unlinked   <- is_donor & is.na(patient)
+  # Unlinked donors (cases 40, 50): "donor-1" / "donor-2" from the title.
+  unlinked_key <- str_extract(title, "donor-[0-9]+")
+  case_when(
+    !is_donor            ~ patient,
+    unlinked             ~ unlinked_key,
+    TRUE                 ~ paste0(patient, "-donor-", fmt_cycle)
+  )
+}
+
+harmonize_spindelboeck <- function(df, person_crosswalk) {
+  df <- ensure_sample_id(df)
+  stype <- str_to_lower(clean_chr(df[["sample_type"]]))
+  is_donor <- stype == "donor"
+  sample_source_spindel <- case_when(
+    is_donor            ~ "donor",
+    stype == "patient"  ~ "patient",
+    TRUE                 ~ NA_character_
+  )
+  # Time: exact numeric day or "<N" upper bound.
+  time_raw <- clean_chr(df[["Time"]])
+  time_num <- suppressWarnings(as.numeric(time_raw))
+  is_upper_bound <- !is.na(time_raw) & str_starts(time_raw, "<")
+  sample_day_spindel <- if_else(is_upper_bound, NA_real_, time_num)
+  # Donors: pre-conditioning. Upper bounds: follow-up by design (every N
+  # in the TSV is >= 35, so the upper bound is in follow-up; the paper's
+  # post-FMT design puts the lower bound there as well). Numeric days go
+  # through the shared rule.
+  sample_timepoint_spindel <- case_when(
+    is_donor         ~ "pre-conditioning",
+    is_upper_bound   ~ "follow-up",
+    TRUE              ~ harmonize_timepoint(sample_day_spindel)
+  )
+  # sex is "male" / "female" strings already; harmonize_sex handles the
+  # case folding. Donor rows have sex / age / diagnosis NA in the source,
+  # which is what we want.
+  sex_spindel <- harmonize_sex(df[["sex"]])
+
+  out <- df %>%
+    transmute(
+      `sample-id` = as.character(.data[["sample-id"]]),
+      study = study_labels[["spindelboeck"]],
+      person = lookup_person(spindelboeck_person_key(df), person_crosswalk,
+                              study_labels[["spindelboeck"]]),
+      sample_source = sample_source_spindel,
+      timepoint = sample_timepoint_spindel,
+      sex = sex_spindel,
+      age = as_num(.data[["age"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "spindelboeck"),
+                                   "spindelboeck", donor = is_donor),
+      sample_day_rel_transplant = sample_day_spindel
+    ) %>%
+    to_schema()
+
+  assert_sample_ids_preserved(df, out, study_labels[["spindelboeck"]])
+  out
+}
+
+# -----------------------------------------------------------------------------
+# Jarosch (folder Jarosch2023)
+#
+# The TSV is built by `Jarosch2023/Metadata/Parsing_metada.qmd` from the
+# authors' clinical table joined through a stool-to-run mapping. Until the
+# authors supply their own mapping, the join uses a DUMMY table (fixed-seed
+# random stool-to-run assignment); the `mapping_source` column carries
+# "DUMMY" or "authors" and is surfaced in the `jarosch_mapping_status` QA
+# table. Rows without a `stool_id` have no clinical metadata (12 of 53
+# today); they stay sample_source "patient" and NA everywhere else.
+# **PROVISIONAL: every Jarosch run is currently under the DUMMY mapping; do
+# not use the clinical columns until an authors' mapping replaces the TSV.**
+#
+# sample_day_rel_transplant = `d after aHSCT` (the biopsy day). Stool was
+# collected "at least in the week of biopsy, for most on the same day"
+# (Methods), so the biopsy day is an upper-bounded approximate day. sample_date
+# is NA because `collection_date` is a year only ("2020" / "2021").
+# age = age_years (the band midpoint already computed in the qmd).
+# -----------------------------------------------------------------------------
+jarosch_person_key <- function(df) {
+  clean_chr(df[["Patient"]])
+}
+
+harmonize_jarosch <- function(df, person_crosswalk) {
+  df <- ensure_sample_id(df)
+  sample_day <- as_num(df[["d after aHSCT"]])
+  # Unmapped rows: no Patient, no stool_id, no clinical columns. sample_source
+  # stays "patient" (no donors in Jarosch) but the person lookup returns NA
+  # and every other column stays NA via to_schema().
+  out <- df %>%
+    transmute(
+      `sample-id` = as.character(.data[["sample-id"]]),
+      study = study_labels[["jarosch"]],
+      person = lookup_person(jarosch_person_key(df), person_crosswalk,
+                              study_labels[["jarosch"]]),
+      sample_source = "patient",
+      timepoint = harmonize_timepoint(sample_day),
+      sex = harmonize_sex(.data[["gender"]]),
+      age = as_num(.data[["age_years"]]),
+      disease = harmonize_disease(disease_source_key_for(df, "jarosch"),
+                                   "jarosch"),
+      sample_day_rel_transplant = sample_day
+    ) %>%
+    to_schema()
+
+  assert_sample_ids_preserved(df, out, study_labels[["jarosch"]])
+  out
+}
+
 # Every harmonized disease value: the spelled-out labels plus "none" (donors).
 canonical_disease_values <- c("none", unique(disease_labels$disease))
 
@@ -2051,6 +2297,22 @@ build_qa <- function(metadata, raw = list()) {
            bsi = character(), n_recipients = integer())
   }
 
+  # Jarosch mapping status. Flags whether each run came through the authors'
+  # stool-to-run table or the DUMMY (random, fixed-seed) fallback, and
+  # whether a stool_id was assigned. Empty when the Jarosch raw is not
+  # supplied. While any row is DUMMY the Jarosch clinical columns are
+  # provisional and merged_metadata.tsv should not be written downstream.
+  jarosch_mapping_status <- if (!is.null(raw[["jarosch"]])) {
+    src <- raw[["jarosch"]]
+    tibble(
+      mapping_source = clean_chr(src[["mapping_source"]]),
+      mapped         = !is.na(clean_chr(src[["stool_id"]]))
+    ) %>%
+      count(mapping_source, mapped, name = "n")
+  } else {
+    tibble(mapping_source = character(), mapped = logical(), n = integer())
+  }
+
   # Liu BSI unrecognized: any distinct source value in
   # infection_duringafter_transplant not present in liu_bsi_col1_map. Must be
   # empty; a non-zero row count means the source file has new values that
@@ -2100,7 +2362,8 @@ build_qa <- function(metadata, raw = list()) {
     end_observation_coverage = end_observation_coverage,
     secondary_outcomes_coverage = secondary_outcomes_coverage,
     liu_bsi_crosswalk = liu_bsi_crosswalk,
-    liu_bsi_unrecognized = liu_bsi_unrecognized
+    liu_bsi_unrecognized = liu_bsi_unrecognized,
+    jarosch_mapping_status = jarosch_mapping_status
   )
 }
 
@@ -2110,7 +2373,10 @@ harmonize_all <- function(
   fujimoto_raw,
   ingham_raw,
   liu_raw,
-  vallet_raw
+  vallet_raw,
+  jarosch_raw      = NULL,
+  orberg_raw       = NULL,
+  spindelboeck_raw = NULL
 ) {
   artacho_raw <- ensure_sample_id(artacho_raw)
   damico_raw <- ensure_sample_id(damico_raw)
@@ -2118,6 +2384,30 @@ harmonize_all <- function(
   ingham_raw <- ensure_sample_id(ingham_raw)
   liu_raw <- ensure_sample_id(liu_raw)
   vallet_raw <- ensure_sample_id(vallet_raw)
+  if (!is.null(jarosch_raw))      jarosch_raw      <- ensure_sample_id(jarosch_raw)
+  if (!is.null(orberg_raw))       orberg_raw       <- ensure_sample_id(orberg_raw)
+  if (!is.null(spindelboeck_raw)) spindelboeck_raw <- ensure_sample_id(spindelboeck_raw)
+
+  round2_crosswalks <- list(
+    if (!is.null(jarosch_raw))
+      make_person_crosswalk(
+        jarosch_person_key(jarosch_raw), study_labels[["jarosch"]],
+        person_prefixes[["jarosch"]], "Patient"
+      ),
+    if (!is.null(orberg_raw))
+      make_person_crosswalk(
+        orberg_person_key(orberg_raw), study_labels[["orberg"]],
+        person_prefixes[["orberg"]], "Patient (+ donor suffix for DONOR rows)"
+      ),
+    if (!is.null(spindelboeck_raw))
+      make_person_crosswalk(
+        spindelboeck_person_key(spindelboeck_raw),
+        study_labels[["spindelboeck"]],
+        person_prefixes[["spindelboeck"]],
+        "Patient (+ donor-FMT<n> or donor-N for FMT stool donors)"
+      )
+  )
+  round2_crosswalks <- round2_crosswalks[!vapply(round2_crosswalks, is.null, logical(1))]
 
   person_crosswalk <- bind_rows(
     make_person_crosswalk(
@@ -2143,8 +2433,17 @@ harmonize_all <- function(
     make_person_crosswalk(
       vallet_raw[["allozithro_id"]], study_labels[["vallet"]],
       person_prefixes[["vallet"]], "allozithro_id"
-    )
+    ),
+    !!!round2_crosswalks
   )
+
+  round2_frames <- list(
+    if (!is.null(jarosch_raw))      harmonize_jarosch(jarosch_raw, person_crosswalk),
+    if (!is.null(orberg_raw))       harmonize_orberg(orberg_raw, person_crosswalk),
+    if (!is.null(spindelboeck_raw)) harmonize_spindelboeck(spindelboeck_raw,
+                                                           person_crosswalk)
+  )
+  round2_frames <- round2_frames[!vapply(round2_frames, is.null, logical(1))]
 
   metadata <- bind_rows(
     harmonize_artacho(artacho_raw, person_crosswalk),
@@ -2152,13 +2451,16 @@ harmonize_all <- function(
     harmonize_fujimoto(fujimoto_raw, person_crosswalk),
     harmonize_ingham(ingham_raw, person_crosswalk),
     harmonize_liu(liu_raw, person_crosswalk),
-    harmonize_vallet(vallet_raw, person_crosswalk)
+    harmonize_vallet(vallet_raw, person_crosswalk),
+    !!!round2_frames
   ) %>%
     select(all_of(target_cols))
 
   qa <- build_qa(metadata, raw = list(
     artacho = artacho_raw, damico = damico_raw, fujimoto = fujimoto_raw,
-    ingham = ingham_raw, liu = liu_raw, vallet = vallet_raw
+    ingham = ingham_raw, liu = liu_raw, vallet = vallet_raw,
+    jarosch = jarosch_raw, orberg = orberg_raw,
+    spindelboeck = spindelboeck_raw
   ))
 
   if (nrow(qa$duplicate_sample_ids) > 0) {
