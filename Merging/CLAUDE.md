@@ -54,8 +54,8 @@ one at a time, never in parallel.
 | B. Jarosch mapping contract + dummy mapping | qmd written 12-04, Sophie to run | n/a | n/a |
 | C1. Labels, prefixes, palette, crosswalk wiring | done (12-07) | done (12-07) | done (12-07) |
 | C2. Core identity + timing columns | done (12-07) | done (12-07) | done (12-07) |
-| C3. Variable families (see list below) | todo | todo | todo |
-| C4. Tests extended to nine cohorts, passing | done for C1+C2 (12-07); family tests still to add at C3 | done for C1+C2 (12-07); family tests still to add at C3 | done for C1+C2 (12-07); family tests still to add at C3 |
+| C3. Variable families (see list below) | todo | done (12-07) | todo |
+| C4. Tests extended to nine cohorts, passing | done for C1+C2 (12-07); family tests still to add at C3 | done (12-07) | done for C1+C2 (12-07); family tests still to add at C3 |
 | C5. End-of-round workbook batch + clear log | shared: todo | | |
 | C6. Re-run `Merging_Metadata.qmd` | shared: blocked on real Jarosch mapping | | |
 

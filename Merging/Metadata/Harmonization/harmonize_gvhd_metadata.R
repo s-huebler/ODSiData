@@ -1813,6 +1813,122 @@ harmonize_orberg <- function(df, person_crosswalk) {
   age_orberg <- if_else(is_donor, NA_real_, as_num(df[["Patient_Age"]]))
   sex_orberg <- if_else(is_donor, NA_character_, sex_orberg)
 
+  # ---------- Gut / overall aGVHD (C3 2026-12-07) --------------------------
+  # Gut triple from the paper-level columns that Parsing_metadata.qmd wrote:
+  #   gut_gvhd       = GVHD   (0 = no GI-GvHD, 1 = any GI-GvHD; 34/40 patients)
+  #   gut_gvhd_stage = GVHD_Grade on 0 / 1 / 3 (1 = GI grade 1,
+  #                    3 = GI grades 2 to 4 — the paper's "severe GI-GvHD"
+  #                    pool; the 3 is a midpoint, NOT an exact stage, so do
+  #                    not read it that way when pooling with the other
+  #                    grade-per-organ studies)
+  #   gut_gvhd_day_rel_transplant = GVHD_onset_day, masked to gut_gvhd == 1.
+  #     GVHD_onset_day is NA for every GVHD = 0 patient and for M-AV (whose
+  #     only sample is POST, so its onset day 35 does not hold — the TSV
+  #     already carries NA from Parsing_metadata.qmd; no explicit override
+  #     needed here, the mask alone suffices). M-AN and M-AO have patient
+  #     grade 1 but some samples are Current_GVHD_Grade = 2; this harmonizer
+  #     does not surface Current_GVHD_Grade (see log).
+  # M-AV's TSV row already carries GVHD = 1 and GVHD_Grade = 3 from the
+  # paper (severe), so the data flows through this block untouched;
+  # stop and ask if that ever changes.
+  gut_event_src   <- as_num(df[["GVHD"]])
+  gut_stage_src   <- as_num(df[["GVHD_Grade"]])
+  gut_onset_day   <- as_num(df[["GVHD_onset_day"]])
+  gut_event       <- !is_donor & !is.na(gut_event_src) & gut_event_src == 1
+  gut_event_nodonor <- if_else(is_donor, NA, gut_event_src == 1)
+  gut_stage_out   <- if_else(is_donor, NA_real_, gut_stage_src)
+  gut_day_out     <- if_else(gut_event, gut_onset_day, NA_real_)
+
+  # Overall aGVHD mirrors the gut triple exactly, including the 0s. For
+  # Orberg, agvhd = 0 means "no GI-GvHD recorded" and agvhd_grade is a GI
+  # stage (not a Glucksberg composite). Skin, liver and cGVHD triples:
+  # not recorded -> NA via to_schema().
+
+  # ---------- Death, relapse, cause of death (two-year paper data) --------
+  # Follow-up window for Orberg is two years. All four columns come from the
+  # `_2yr` columns that Parsing_metadata.qmd merged in from the paper's
+  # Source Data sheet; the one-year table columns (survival_1yr_overall,
+  # survival_1yr_days, Relapse, Relapse_days, TRM_1yr) are no longer used.
+  death_event_src   <- as_num(df[["death_2yr"]])
+  death_day_src     <- as_num(df[["death_day_2yr"]])
+  relapse_event_src <- as_num(df[["relapse_2yr"]])
+  relapse_day_src   <- as_num(df[["relapse_day_2yr"]])
+  trm_src           <- as_num(df[["TRM_2yr"]])
+
+  death_event   <- if_else(is_donor, NA, death_event_src == 1)
+  relapse_event <- if_else(is_donor, NA, relapse_event_src == 1)
+  death_day_out <- if_else(!is_donor & death_event_src == 1,
+                            death_day_src, NA_real_)
+  relapse_day_out <- if_else(!is_donor & relapse_event_src == 1,
+                              relapse_day_src, NA_real_)
+  cause_of_death_out <- case_when(
+    is_donor                                  ~ NA_character_,
+    !is.na(trm_src) & trm_src == 1            ~ "transplant-related mortality",
+    TRUE                                      ~ NA_character_
+  )
+
+  # ---------- End of observation (two-year paper data) --------------------
+  # From death_2yr / last_followup_day_2yr:
+  #   death_2yr == 1                          -> "death" at death_day_2yr
+  #   alive & last_followup_day_2yr >= 730    -> "EOS" at day 730
+  #   alive & last_followup_day_2yr <  730    -> "lost to follow up"
+  #                                              at last_followup_day_2yr
+  # 25 deaths / 34 EOS / 15 LTFU (2026-12-03 decision; LTFU patient list
+  # logged in Merging/CLAUDE.md). R-BP and R-CA died at exactly day 730 and
+  # are kept as deaths at day 730 (log the coincidence with the window
+  # end).
+  lfu_day_src <- as_num(df[["last_followup_day_2yr"]])
+  end_obs_reason_orberg <- case_when(
+    is_donor                                       ~ NA_character_,
+    !is.na(death_event_src) & death_event_src == 1 ~ "death",
+    !is.na(lfu_day_src) & lfu_day_src >= 730       ~ "EOS",
+    !is.na(lfu_day_src) & lfu_day_src <  730       ~ "lost to follow up",
+    TRUE                                           ~ NA_character_
+  )
+  end_obs_day_orberg <- case_when(
+    is_donor                                       ~ NA_real_,
+    !is.na(death_event_src) & death_event_src == 1 ~ death_day_src,
+    !is.na(lfu_day_src) & lfu_day_src >= 730       ~ 730,
+    !is.na(lfu_day_src) & lfu_day_src <  730       ~ lfu_day_src,
+    TRUE                                           ~ NA_real_
+  )
+
+  # ---------- Covariates --------------------------------------------------
+  # transplant_type: Graft_type 0 -> peripheral blood stem cells (61
+  # patients); 1 -> bone marrow (13 patients). Paper's Source Data names
+  # the stem cell source per patient (2026-12-03 decision).
+  graft_src <- as_num(df[["Graft_type"]])
+  transplant_type_orberg <- case_when(
+    is_donor         ~ "none",
+    graft_src == 0   ~ "peripheral blood stem cells",
+    graft_src == 1   ~ "bone marrow",
+    TRUE             ~ NA_character_
+  )
+  transplant_type_orberg <- harmonize_transplant_type(transplant_type_orberg)
+
+  # conditioning_intensity: Conditioning_Regimen 0 = RIC (65), 1 = MAC (9).
+  # conditioning_tbi from TBI (one patient has TBI NA -> NA here).
+  # conditioning_regimen, conditioning_serotherapy: not recorded -> NA.
+  cond_regimen_src <- as_num(df[["Conditioning_Regimen"]])
+  intensity_orberg <- case_when(
+    is_donor              ~ NA_character_,
+    cond_regimen_src == 0 ~ "RIC",
+    cond_regimen_src == 1 ~ "MAC",
+    TRUE                  ~ NA_character_
+  )
+  tbi_src <- as_num(df[["TBI"]])
+  tbi_orberg <- case_when(
+    is_donor         ~ NA,
+    tbi_src == 1     ~ TRUE,
+    tbi_src == 0     ~ FALSE,
+    TRUE             ~ NA
+  )
+  # gvhd_prophylaxis / gvhd_prophylaxis_cni: not recorded -> NA.
+  # Engraftment columns: not recorded -> NA.
+  # Secondary outcomes (mucositis, bloodstream_infection,
+  # bronchiolitis_obliterans): not recorded -> NA.
+  # nutrition: not recorded -> NA.
+
   out <- df %>%
     transmute(
       `sample-id` = as.character(.data[["sample-id"]]),
@@ -1825,7 +1941,23 @@ harmonize_orberg <- function(df, person_crosswalk) {
       age = age_orberg,
       disease = harmonize_disease(disease_source_key_for(df, "orberg"),
                                    "orberg", donor = is_donor),
-      sample_day_rel_transplant = sample_day_orberg
+      transplant_type = transplant_type_orberg,
+      sample_day_rel_transplant = sample_day_orberg,
+      conditioning_intensity = intensity_orberg,
+      conditioning_tbi = harmonize_binary(tbi_orberg),
+      agvhd = harmonize_binary(gut_event_nodonor),
+      agvhd_grade = gut_stage_out,
+      agvhd_day_rel_transplant = gut_day_out,
+      gut_gvhd = harmonize_binary(gut_event_nodonor),
+      gut_gvhd_stage = gut_stage_out,
+      gut_gvhd_day_rel_transplant = gut_day_out,
+      death = harmonize_binary(death_event),
+      death_day_rel_transplant = death_day_out,
+      cause_of_death = cause_of_death_out,
+      relapse = harmonize_binary(relapse_event),
+      relapse_day_rel_transplant = relapse_day_out,
+      end_observation_reason = end_obs_reason_orberg,
+      end_observation_day_rel_transplant = end_obs_day_orberg
     ) %>%
     to_schema()
 

@@ -1645,6 +1645,227 @@ if (!all(file.exists(full))) {
     row.names = FALSE)
   cat("\n  --- Jarosch mapping status ---\n")
   print(as.data.frame(qa$jarosch_mapping_status), row.names = FALSE)
+
+  # ==========================================================================
+  # OrbergMO outcomes and covariates (C3 2026-12-07; two-year paper data).
+  # Every row below is a patient-level cross-tab against the TSV. Donor rows
+  # (R-AG-0, R-AL-0) are excluded; outcome columns there are NA.
+  # ==========================================================================
+  cat("\n=== Part 2c: Orberg outcomes and covariates ===\n")
+
+  rec_mask <- raw$orberg$Timepoint != "DONOR"
+  rec_raw <- raw$orberg[rec_mask, ]
+  rec_md  <- orb[rec_mask, ]
+
+  # --- Donor rows: outcome columns NA ---------------------------------------
+  check("Orberg donor rows have NA gut_gvhd / agvhd / death / relapse / end_obs",
+        {
+          d <- orb[orb$sample_source == "donor", ]
+          all(is.na(d$gut_gvhd)) && all(is.na(d$agvhd)) &&
+            all(is.na(d$death)) && all(is.na(d$relapse)) &&
+            all(is.na(d$end_observation_reason))
+        })
+
+  # --- gut triple -----------------------------------------------------------
+  check("Orberg gut_gvhd mirrors GVHD exactly (40 yes, 34 no patients)",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          expected <- as.character(pat_raw$GVHD)
+          identical(pat$gut_gvhd, expected) &&
+            sum(pat$gut_gvhd == "1") == 40 &&
+            sum(pat$gut_gvhd == "0") == 34
+        })
+  check("Orberg gut_gvhd_stage reproduces GVHD_Grade on 0 / 1 / 3",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          identical(as.numeric(pat$gut_gvhd_stage),
+                    as.numeric(pat_raw$GVHD_Grade))
+        })
+  check("Orberg M-AR stage 3 (severe GI-GvHD)",
+        {
+          mar <- rec_md[rec_raw$Patient == "M-AR" &
+                          !duplicated(rec_raw$Patient), ]
+          all(mar$gut_gvhd == "1") && all(mar$gut_gvhd_stage == "3")
+        })
+  check("Orberg M-AV already carries GVHD_Grade=3 in the TSV (paper override)",
+        {
+          mav_raw <- rec_raw[rec_raw$Patient == "M-AV" &
+                               !duplicated(rec_raw$Patient), ]
+          mav_raw$GVHD == 1 && mav_raw$GVHD_Grade == 3
+        })
+  check("Orberg M-AV gut_gvhd 1, stage 3, day NA (its only sample is POST)",
+        {
+          mav <- rec_md[rec_raw$Patient == "M-AV", ]
+          nrow(mav) == 1 && mav$gut_gvhd == "1" &&
+            mav$gut_gvhd_stage == "3" &&
+            is.na(mav$gut_gvhd_day_rel_transplant)
+        })
+  check("Orberg gut_gvhd_day_rel_transplant is masked to gut_gvhd == 1",
+        !any(!is.na(rec_md$gut_gvhd_day_rel_transplant) &
+              rec_md$gut_gvhd != "1"))
+  check("Orberg gut day = GVHD_onset_day where gut_gvhd == 1 and onset day present",
+        {
+          mask <- rec_md$gut_gvhd == "1" & !is.na(rec_raw$GVHD_onset_day)
+          identical(as.numeric(rec_md$gut_gvhd_day_rel_transplant[mask]),
+                    as.numeric(rec_raw$GVHD_onset_day[mask]))
+        })
+
+  # --- agvhd mirrors gut ----------------------------------------------------
+  check("Orberg agvhd triple mirrors the gut triple exactly (including 0s)",
+        identical(rec_md$agvhd, rec_md$gut_gvhd) &&
+          identical(rec_md$agvhd_grade, rec_md$gut_gvhd_stage) &&
+          identical(rec_md$agvhd_day_rel_transplant,
+                    rec_md$gut_gvhd_day_rel_transplant))
+
+  # --- Skin, liver, cGVHD NA ------------------------------------------------
+  check("Orberg skin / liver / cGVHD triples are NA for every row",
+        all(is.na(orb$skin_gvhd)) && all(is.na(orb$skin_gvhd_stage)) &&
+          all(is.na(orb$skin_gvhd_day_rel_transplant)) &&
+          all(is.na(orb$liver_gvhd)) && all(is.na(orb$liver_gvhd_stage)) &&
+          all(is.na(orb$liver_gvhd_day_rel_transplant)) &&
+          all(is.na(orb$cgvhd)) && all(is.na(orb$cgvhd_stage)) &&
+          all(is.na(orb$cgvhd_day_rel_transplant)))
+
+  # --- Death / relapse / TRM (two-year) ------------------------------------
+  check("Orberg death from death_2yr (25 patients deceased)",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          identical(pat$death, as.character(pat_raw$death_2yr)) &&
+            sum(pat$death == "1") == 25
+        })
+  check("Orberg death_day_rel_transplant = death_day_2yr where death == 1",
+        {
+          mask <- rec_md$death == "1"
+          identical(as.numeric(rec_md$death_day_rel_transplant[mask]),
+                    as.numeric(rec_raw$death_day_2yr[mask]))
+        })
+  check("Orberg death_day_rel_transplant masked to death == 1",
+        !any(!is.na(rec_md$death_day_rel_transplant) &
+              rec_md$death != "1"))
+  check("Orberg relapse from relapse_2yr (16 patients relapsed)",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          identical(pat$relapse, as.character(pat_raw$relapse_2yr)) &&
+            sum(pat$relapse == "1") == 16
+        })
+  check("Orberg relapse_day_rel_transplant masked to relapse == 1",
+        !any(!is.na(rec_md$relapse_day_rel_transplant) &
+              rec_md$relapse != "1"))
+  check("Orberg cause_of_death 'transplant-related mortality' for 13 TRM_2yr == 1 patients",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          trm_rows <- pat_raw$TRM_2yr == 1
+          all(pat$cause_of_death[trm_rows] == "transplant-related mortality") &&
+            all(is.na(pat$cause_of_death[!trm_rows])) &&
+            sum(trm_rows) == 13
+        })
+  check("Orberg death_date is NA for every row (no calendar dates)",
+        all(is.na(orb$death_date)))
+
+  # --- End of observation --------------------------------------------------
+  check("Orberg end_observation: 25 death / 34 EOS / 15 lost to follow up",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          tab <- table(pat$end_observation_reason)
+          identical(as.integer(tab[c("death", "EOS", "lost to follow up")]),
+                    c(25L, 34L, 15L))
+        })
+  check("Orberg EOS rows have end_observation_day == 730",
+        {
+          rows <- rec_md$end_observation_reason == "EOS"
+          all(as.numeric(rec_md$end_observation_day_rel_transplant[rows]) == 730)
+        })
+  check("Orberg LTFU patient list matches the 2026-12-03 CLAUDE.md set",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          ltfu <- pat_raw$Patient[pat$end_observation_reason == "lost to follow up"]
+          expected <- c("M-AE", "M-AI", "M-AK", "M-AL", "M-AM", "M-AN",
+                        "R-AV", "R-AW", "R-AX", "R-AY", "R-BB", "R-BC",
+                        "R-BD", "R-BE", "R-BF")
+          setequal(ltfu, expected) && length(ltfu) == 15
+        })
+  check("Orberg R-BP and R-CA died at exactly day 730 (log the coincidence)",
+        {
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          rows <- pat_raw$Patient %in% c("R-BP", "R-CA")
+          all(pat$end_observation_reason[rows] == "death") &&
+            all(as.numeric(pat$end_observation_day_rel_transplant[rows]) == 730) &&
+            all(as.numeric(pat$death_day_rel_transplant[rows]) == 730)
+        })
+
+  # --- Transplant type -----------------------------------------------------
+  check("Orberg Graft_type 0 -> peripheral blood stem cells (61), 1 -> bone marrow (13)",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          pbsc <- pat_raw$Graft_type == 0
+          bm   <- pat_raw$Graft_type == 1
+          sum(pbsc) == 61 && sum(bm) == 13 &&
+            all(pat$transplant_type[pbsc] == "peripheral blood stem cells") &&
+            all(pat$transplant_type[bm]   == "bone marrow")
+        })
+  check("Orberg donor rows have transplant_type 'none'",
+        {
+          d <- orb[orb$sample_source == "donor", ]
+          all(d$transplant_type == "none")
+        })
+
+  # --- Conditioning --------------------------------------------------------
+  check("Orberg Conditioning_Regimen 0 -> RIC (65), 1 -> MAC (9)",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          ric <- pat_raw$Conditioning_Regimen == 0
+          mac <- pat_raw$Conditioning_Regimen == 1
+          sum(ric) == 65 && sum(mac) == 9 &&
+            all(pat$conditioning_intensity[ric] == "RIC") &&
+            all(pat$conditioning_intensity[mac] == "MAC")
+        })
+  check("Orberg conditioning_tbi reproduces TBI (NA source -> NA)",
+        {
+          pat <- rec_md[!duplicated(rec_md$person), ]
+          pat_raw <- rec_raw[!duplicated(rec_raw$Patient), ]
+          tbi_src <- pat_raw$TBI
+          # Harmonized is 1/0 character; expected matches when source non-NA.
+          non_na <- !is.na(tbi_src)
+          all(pat$conditioning_tbi[non_na] == as.character(tbi_src[non_na])) &&
+            all(is.na(pat$conditioning_tbi[!non_na]))
+        })
+  check("Orberg has no conditioning_regimen, serotherapy, prophylaxis, engraftment, mucositis, BSI, BOS, nutrition",
+        {
+          all(is.na(orb$conditioning_regimen)) &&
+            all(is.na(orb$conditioning_serotherapy)) &&
+            all(is.na(orb$gvhd_prophylaxis)) &&
+            all(is.na(orb$gvhd_prophylaxis_cni)) &&
+            all(is.na(orb$anc_engraftment)) &&
+            all(is.na(orb$anc_engraftment_day_rel_transplant)) &&
+            all(is.na(orb$platelet_engraftment)) &&
+            all(is.na(orb$platelet_engraftment_day_rel_transplant)) &&
+            all(is.na(orb$mucositis)) &&
+            all(is.na(orb$bloodstream_infection)) &&
+            all(is.na(orb$bronchiolitis_obliterans)) &&
+            all(is.na(orb$nutrition))
+        })
+
+  cat("\n  --- Orberg outcome summary (patient level) ---\n")
+  pat <- rec_md[!duplicated(rec_md$person), ]
+  print(dplyr::summarise(pat,
+    n_patients = dplyr::n(),
+    gut_gvhd_1 = sum(gut_gvhd == "1"),
+    gut_gvhd_0 = sum(gut_gvhd == "0"),
+    stage_1    = sum(gut_gvhd_stage == "1", na.rm = TRUE),
+    stage_3    = sum(gut_gvhd_stage == "3", na.rm = TRUE),
+    deaths     = sum(death == "1"),
+    relapses   = sum(relapse == "1"),
+    trm        = sum(cause_of_death == "transplant-related mortality",
+                      na.rm = TRUE)))
 }
 
 cat(sprintf("\n%s (%d failure%s)\n",

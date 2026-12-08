@@ -1459,3 +1459,118 @@ Jarosch mapping status:
   is fixed-seed random and is not fit for analysis; `Merging_Metadata.qmd`
   refuses to write `merged_metadata.tsv` while any Jarosch row is
   DUMMY (behaviour to add at C6, once this is wired in).
+
+## 2026-12-07 — Orberg outcomes and covariates (C3)
+
+**Decision.** `harmonize_orberg()` now fills every outcome and covariate
+target column that Orberg contributes. The authoritative patient-level
+data source is the 2026-12-03 "PARTLY SUPERSEDED" paragraph: the
+`_2yr` columns that `Parsing_metadata.qmd` merged in from the paper's
+Source Data sheet are used for death, relapse, TRM and their days. The
+earlier one-year rules (survival code 0/1/2, M-AS day 365, M-AG
+relapse day 74, M-AI/M-AQ "lost to follow up", `TRM_1yr`) are
+superseded and not emitted by the harmonizer.
+
+### Per-study rules
+
+| Variable | Rule | Source columns |
+|---|---|---|
+| `gut_gvhd` | Mirrors `GVHD` on recipients (40 yes / 34 no); donors NA. | `GVHD` |
+| `gut_gvhd_stage` | `GVHD_Grade` passed through on 0 / 1 / 3 (3 = "GI grade 2 to 4", the paper's severe pool; a midpoint, NOT an exact stage). | `GVHD_Grade` |
+| `gut_gvhd_day_rel_transplant` | `GVHD_onset_day`, masked to `gut_gvhd == 1`. Non-GVHD patients already have `GVHD_onset_day` = NA from `Parsing_metadata.qmd` (the 365 / 170 / 305 censoring values were stripped there); M-AV's onset day is NA because its only sample is POST. | `GVHD_onset_day` |
+| `agvhd` / `agvhd_grade` / `agvhd_day_rel_transplant` | Exact mirror of the gut triple. For Orberg, `agvhd = 0` means "no GI-GvHD recorded" and `agvhd_grade` is a GI stage, not a composite grade. | (same as gut) |
+| `skin_gvhd`, `liver_gvhd`, `cgvhd` triples | Not recorded -> NA. | — |
+| `death` / `death_day_rel_transplant` | `death_2yr` / `death_day_2yr` with day masked to the event. | `death_2yr`, `death_day_2yr` |
+| `cause_of_death` | "transplant-related mortality" where `TRM_2yr == 1` (13 patients); NA otherwise. | `TRM_2yr` |
+| `relapse` / `relapse_day_rel_transplant` | `relapse_2yr` / `relapse_day_2yr` with day masked to the event (16 relapses, 2-year horizon). | `relapse_2yr`, `relapse_day_2yr` |
+| `end_observation_reason` / `end_observation_day_rel_transplant` | `death` at `death_day_2yr` for the 25 deceased; `EOS` at day 730 for the 34 alive with `last_followup_day_2yr >= 730`; `lost to follow up` at `last_followup_day_2yr` for the 15 alive with shorter follow-up. R-BP and R-CA died at exactly day 730 and stay `death` at day 730. | `death_2yr`, `death_day_2yr`, `last_followup_day_2yr` |
+| `transplant_type` | `Graft_type` 0 -> peripheral blood stem cells (61 patients); 1 -> bone marrow (13). Donors -> "none". | `Graft_type` |
+| `conditioning_intensity` | `Conditioning_Regimen` 0 -> RIC (65); 1 -> MAC (9). | `Conditioning_Regimen` |
+| `conditioning_tbi` | `TBI` passed through; one patient has `TBI` NA and remains NA. | `TBI` |
+| `conditioning_regimen`, `conditioning_serotherapy`, `gvhd_prophylaxis`, `gvhd_prophylaxis_cni`, engraftment columns, secondary outcomes (`mucositis`, `bloodstream_infection`, `bronchiolitis_obliterans`), `nutrition` | Not recorded -> NA. | — |
+
+### Decisions / judgement calls logged
+
+- **M-AV grade override lives in `Parsing_metadata.qmd`, not here.** The
+  TSV already carries `GVHD = 1` and `GVHD_Grade = 3` for M-AV (the
+  severe grade read from the paper), so the harmonizer flows M-AV
+  through the gut-triple block unchanged. If a future TSV rebuild
+  reverts to the source `meta_clinical4.csv` NA, the harmonizer will
+  emit `gut_gvhd_stage` NA for M-AV; add a verified test
+  (`Orberg M-AV already carries GVHD_Grade=3 in the TSV (paper override)`)
+  that stops the suite until the TSV is corrected.
+- **M-AV `gut_gvhd_day_rel_transplant` is NA (POST override).** M-AV's
+  only sample is POST, so its "upper-bound" onset day of 35 does not
+  hold. `GVHD_onset_day` is already NA in the TSV from
+  `Parsing_metadata.qmd`; the harmonizer's day mask to
+  `gut_gvhd == 1` therefore keeps NA without an explicit override.
+- **M-AN and M-AO have patient `GVHD_Grade = 1` but some samples are
+  `Current_GVHD_Grade = 2`.** `Current_GVHD_Grade` is sample-level
+  "active GVHD at the time of sampling" and is not harmonized (no
+  sample-level GVHD column in the schema). Logged only:
+  * Munich codes `Current_GVHD_Grade` as 0 or 2, never 1; Regensburg
+    codes 0 / 1 / 2.
+  * 6 Munich samples of patients with patient-level grade 2 carry
+    `Current_GVHD_Grade = 2` more than 3 days before `GVHD_onset_day`.
+- **R-BP and R-CA died at exactly day 730.** The end of observation is
+  the window end for the 34 alive EOS patients, but R-BP and R-CA died
+  on that exact day. They stay `death` at day 730; the coincidence is
+  logged here because any 2-year competing-risks fit will see a death
+  at the administrative horizon.
+- **POST ("35+") samples: 23 rows across 15 patients.** `Day` =
+  "35+" -> `sample_day_rel_transplant` NA and `timepoint` = "follow-up"
+  (wired in at C2 2026-12-07). No change at C3.
+- **Follow-up horizon for Orberg is 2 years.** `death_2yr`,
+  `death_day_2yr`, `relapse_2yr`, `relapse_day_2yr`, `TRM_2yr` and
+  `last_followup_day_2yr` are the authoritative outcome columns; the
+  `survival_1yr_*`, `Relapse`, `Relapse_days` and `TRM_1yr` columns
+  are not used.
+
+### Verification
+
+Ran `Rscript Merging/Metadata/Harmonization/test_harmonize_gvhd_metadata.R`
+against the nine real `*_meta_qiime.tsv` files. **ALL TESTS PASSED
+(0 failures), 330 checks** (304 before; 26 new covering the gut and
+aGVHD triples, the agvhd / gut mirror, the death / relapse / TRM
+columns, end of observation with its 25 / 34 / 15 split, LTFU patient
+list, R-BP and R-CA day 730, transplant type, conditioning, and the
+NA-by-design columns).
+
+Patient-level summary:
+
+```
+74 recipient patients; 40 gut_gvhd = 1 (21 stage 1, 19 stage 3),
+34 gut_gvhd = 0; 25 deaths; 16 relapses; 13 TRM; 34 EOS at day 730;
+15 lost to follow up; 61 PBSC / 13 bone marrow; 9 MAC / 65 RIC;
+9 conditioning_tbi = 1 / 64 = 0 / 1 NA.
+```
+
+**Workbook edits still owed.**
+
+- `Value_Map`:
+  - Orberg `GVHD` 0 -> 0, 1 -> 1 (mirrors to `agvhd` and `gut_gvhd`).
+  - `GVHD_Grade` 0 -> 0, 1 -> 1, 3 -> 3, with the "severity midpoint,
+    not an exact stage" caveat.
+  - `GVHD_onset_day` -> `gut_gvhd_day_rel_transplant` and
+    `agvhd_day_rel_transplant`, masked to `gut_gvhd == 1`.
+  - `death_2yr` / `relapse_2yr` -> harmonized events; `*_day_2yr` ->
+    harmonized days.
+  - `TRM_2yr` == 1 -> `cause_of_death` = "transplant-related
+    mortality".
+  - `Graft_type` 0 -> peripheral blood stem cells, 1 -> bone marrow.
+  - `Conditioning_Regimen` 0 -> RIC, 1 -> MAC.
+  - `TBI` 0 -> 0, 1 -> 1.
+- `Harmonization_Summary` (Orberg):
+  - Outcome rows: log the mirror between the gut triple and the overall
+    agvhd triple; note that `agvhd_grade` for Orberg is a GI stage.
+  - Note that skin / liver / cGVHD are not recorded -> NA.
+  - End-of-observation: 25 / 34 / 15 split; R-BP / R-CA day-730
+    coincidence; donor rows NA.
+  - Conditioning: no `conditioning_regimen`, `conditioning_serotherapy`,
+    `gvhd_prophylaxis*`, engraftment, mucositis, BSI, BOS, or
+    nutrition columns recorded -> NA.
+  - M-AV grade override is applied in `Parsing_metadata.qmd` (not the
+    harmonizer); M-AN / M-AO `Current_GVHD_Grade = 2` samples are
+    logged but not emitted.
+- Per-study sheet `Orberg`: fill `harmonized_name` / `harmonized_values`
+  for each source column named above.
