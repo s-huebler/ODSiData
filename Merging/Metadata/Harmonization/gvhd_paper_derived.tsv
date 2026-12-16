@@ -1,0 +1,15 @@
+study	person	field	value	citation
+Spindelboeck	A	discharge_day	119	Supp. Table 1 Clinical response: discharged without GvHD symptoms +119
+Spindelboeck	B	discharge_day	95	Supp. Table 1 Clinical response: discharged without GvHD symptoms +95
+Spindelboeck	G	discharge_day	215	Supp. Table 1 Clinical response: discharged without GvHD symptoms +215
+Spindelboeck	H	discharge_day	564	Supp. Table 1 Clinical response: discharged without GvHD symptoms +564
+Spindelboeck	A	clinical_response	responder	Supp. Table 1 Clinical response = CR or PR
+Spindelboeck	B	clinical_response	responder	Supp. Table 1 Clinical response = CR or PR
+Spindelboeck	C	clinical_response	nonresponder	Supp. Table 1 Clinical response = NC or n/a
+Spindelboeck	D	clinical_response	responder	Supp. Table 1 Clinical response = CR or PR
+Spindelboeck	E	clinical_response	nonresponder	Supp. Table 1 Clinical response = NC or n/a
+Spindelboeck	F	clinical_response	nonresponder	Supp. Table 1 Clinical response = NC or n/a
+Spindelboeck	G	clinical_response	responder	Supp. Table 1 Clinical response = CR or PR
+Spindelboeck	H	clinical_response	responder	Supp. Table 1 Clinical response = CR or PR
+Spindelboeck	I	clinical_response	nonresponder	Supp. Table 1 Clinical response = NC or n/a
+Spindelboeck	J	clinical_response	nonresponder	Supp. Table 1 Clinical response = NC or n/a

@@ -63,7 +63,10 @@ qa               <- result$qa
 Sanity checks:
 
 ```{r}
-dplyr::count(harmonized_meta, study, name = "n_samples")
+harmonized_meta %>%
+  group_by(study)%>%
+  summarise(n_samples = n(),
+            n_people = length(unique(person)))
 ```
 
 ```{r}
@@ -102,9 +105,173 @@ qa$jarosch_mapping_status
 # Disease grouping
 
 ```{r}
-# Sophie: group / regroup disease labels here. Left intentionally empty
-# so the harmonization output above is untouched when this notebook is
-# re-rendered end-to-end.
+library(UpSetR)
+
+# 1. Create the study-by-disease count table across all diseases
+tab <- table(harmonized_meta$study, harmonized_meta$disease)
+
+# 2. Convert counts to binary presence/absence (1 if present, 0 if absent)
+#    Transpose (t()) so diseases are rows/sets and studies are columns,
+#    or keep studies as sets depending on what you want on the x-axis.
+binary_mat <- as.data.frame((as.matrix(tab) > 0) * 1)
+
+# Here, each disease is a set and intersections show which diseases co-occur
+# within the same study:
+disease_sets <- as.data.frame(t(binary_mat))
+
+# Keep only diseases that appear in at least one study
+disease_sets <- disease_sets[rowSums(disease_sets) > 0, , drop = FALSE]
+
+# 3. Plot (nsets controls how many disease sets are shown; adjust as needed)
+upset(
+  disease_sets,
+  nsets = min(40, nrow(disease_sets)),
+  order.by = "freq",
+  main.bar.color = "#2b5c8f",
+  sets.bar.color = "#4a7c59",
+  text.scale = 1.1
+)
+```
+
+```{r}
+# Coarse disease grouping (decided 2026-12-07).
+# Liu "T-cell leukemia/lymphoma" (5 patients) and T-cell prolymphocytic leukemia are provisionally
+# malignant lymphoma.
+disease_group_levels <- c("acute leukemia", "malignant lymphoma", "MDS/MPN/CML",
+                          "multiple myeloma/plasma cell disorder", "CLL",
+                          "other disease", "none")
+
+
+harmonized_meta <- harmonized_meta %>%
+  dplyr::mutate(disease_key = str_to_lower(str_squish(disease))) %>%
+  dplyr::mutate(
+    disease_group = case_when(
+      disease_key == "none" ~ "none",
+      disease_key %in% c(
+        "acute leukemia", "acute lymphoblastic leukemia",
+        "b-cell acute lymphoblastic leukemia", "t-cell acute lymphoblastic leukemia",
+        "common (pre-b) acute lymphoblastic leukemia",
+        "pro-b (null cell) acute lymphoblastic leukemia",
+        "precursor t-lymphoblastic lymphoma/leukemia",
+        "acute myeloid leukemia", "acute myeloid leukemia, not otherwise specified",
+        "acute myelomonocytic leukemia (fab m4)",
+        "secondary acute myeloid leukemia following myelodysplastic syndrome",
+        "secondary acute leukemia", "other acute leukemia",
+        "biphenotypic acute leukemia", "myeloid sarcoma",
+        "blastic plasmacytoid dendritic cell neoplasm", "leukemia, unspecified"
+      ) ~ "acute leukemia",
+      disease_key %in% c(
+        "malignant lymphoma", "hodgkin lymphoma", "non-hodgkin lymphoma",
+        "b-cell non-hodgkin lymphoma", "t-cell non-hodgkin lymphoma",
+        "diffuse large cell non-hodgkin lymphoma",
+        "t-cell leukemia/lymphoma",                              # provisional
+        "t-cell prolymphocytic leukemia"                         # provisional
+      ) ~ "malignant lymphoma",
+      disease_key %in% c(
+        "myelodysplastic syndrome or myeloproliferative neoplasm",
+        "myelodysplastic syndrome", "myelodysplastic syndrome, unspecified",
+        "refractory cytopenia of childhood", "myeloproliferative neoplasm",
+        "myelodysplastic/myeloproliferative neoplasm",
+        "chronic myelomonocytic leukemia",
+        "chronic myelomonocytic leukemia with t-lymphoblastic lymphoma",
+        "juvenile myelomonocytic leukemia", "myelofibrosis", "primary myelofibrosis",
+        "post-essential thrombocythemia myelofibrosis", "chronic myeloid leukemia"
+      ) ~ "MDS/MPN/CML",
+      disease_key %in% c("multiple myeloma",
+                         "multiple myeloma or other plasma cell disorder")
+        ~ "multiple myeloma/plasma cell disorder",
+      disease_key == "chronic lymphocytic leukemia" ~ "CLL",
+      disease_key %in% c(
+        "other disease", "aplastic anemia", "severe aplastic anemia",
+        "bone marrow aplasia", "thalassemia major", "chronic granulomatous disease",
+        "hemophagocytic lymphohistiocytosis",
+        "familial hemophagocytic lymphohistiocytosis",
+        "severe combined immunodeficiency (t-b- scid)",
+        "cd40 ligand deficiency (hyper-igm syndrome)",
+        "hurler syndrome (mucopolysaccharidosis type ih)",
+        "malignant infantile osteopetrosis",
+        "chronic active epstein-barr virus infection / immunodeficiency"
+      ) ~ "other disease",
+      TRUE ~ NA_character_
+    ),
+    disease_group = factor(disease_group, levels = disease_group_levels)
+  ) %>%
+  dplyr::select(-disease_key) %>%
+  relocate(disease_group, .after = disease)
+
+# Disease labels that didn't get a group. Should print an empty table.
+harmonized_meta %>%
+  filter(!is.na(disease), is.na(disease_group)) %>%
+  distinct(study, disease)
+```
+
+```{r}
+with(harmonized_meta %>%
+       select(person, study, disease_group)%>%
+       distinct(),
+     table(disease_group))
+```
+
+# GVHD outcomes (derived)
+
+Build the 16 acute-GVHD outcome columns from the dictionary at
+`Merging/Metadata/Harmonization/outcomes_dictionary.xlsx` using
+`build_gvhd_outcomes()`. The paper-derived Spindelboeck inputs (Supp. Table 1)
+live in `gvhd_paper_derived.tsv`.
+
+```{r}
+source("~/Documents/ODSi/ODSiData/Merging/Metadata/Harmonization/build_gvhd_outcomes.R")
+
+gvhd_raw <- list(
+  artacho      = artacho_raw,
+  damico       = damico_raw,
+  fujimoto     = fujimoto_raw,
+  ingham       = ingham_raw,
+  liu          = liu_raw,
+  vallet       = vallet_raw,
+  jarosch      = jarosch_raw,
+  orberg       = orberg_raw,
+  spindelboeck = spindelboeck_raw
+)
+
+gvhd_out <- build_gvhd_outcomes(
+  harmonized_meta  = harmonized_meta,
+  raw              = gvhd_raw,
+  person_crosswalk = person_crosswalk
+)
+
+harmonized_meta <- harmonized_meta %>%
+  left_join(gvhd_out$outcomes, by = "sample-id")
+
+# Study x outcome counts of 1 / 0 / NA.
+# _ever counts are per PATIENT (distinct person per study); _current counts
+# are per sample.
+pat_rows <- harmonized_meta %>%
+  filter(sample_source == "patient", !is.na(person)) %>%
+  distinct(study, person, .keep_all = TRUE)
+ever_counts <- purrr::map_dfr(gvhd_outcome_cols[1:8], function(oc) {
+  pat_rows %>% group_by(study) %>%
+    summarise(outcome = oc,
+              n_1  = sum(.data[[oc]] == "1", na.rm = TRUE),
+              n_0  = sum(.data[[oc]] == "0", na.rm = TRUE),
+              n_NA = sum(is.na(.data[[oc]])),
+              .groups = "drop")
+})
+current_counts <- purrr::map_dfr(gvhd_outcome_cols[9:16], function(oc) {
+  harmonized_meta %>% group_by(study) %>%
+    summarise(outcome = oc,
+              n_1  = sum(.data[[oc]] == "1", na.rm = TRUE),
+              n_0  = sum(.data[[oc]] == "0", na.rm = TRUE),
+              n_NA = sum(is.na(.data[[oc]])),
+              .groups = "drop")
+})
+gvhd_counts <- bind_rows(ever_counts, current_counts) %>%
+  mutate(outcome = factor(outcome, levels = gvhd_outcome_cols)) %>%
+  arrange(outcome, study)
+print(gvhd_counts, n = Inf)
+
+cat("\nConflicts surfaced:\n")
+print(gvhd_out$conflicts, n = Inf)
 ```
 
 # GVHD outcomes
@@ -115,6 +282,29 @@ qa$jarosch_mapping_status
 # liver triples) per the 2026-12-07 CLAUDE.md bullet. Left intentionally
 # empty so the harmonization output above is untouched when this
 # notebook is re-rendered end-to-end.
+```
+
+# Exclude
+
+-   Exclude donors, control, and any samples that occur after FMT
+
+```{r}
+spindelboeck_post_fmt_ids <- spindelboeck_raw %>%
+  mutate(
+    title    = str_to_lower(sample_title),
+    fmt_num  = as.integer(str_extract(title, "(?<=fmt)[0-9]+")),
+    post_fmt = str_detect(title, "post-fmt") |
+               (str_detect(title, "pre-fmt") & fmt_num >= 2)
+  ) %>%
+  filter(sample_type == "patient", post_fmt) %>%
+  pull(`sample-id`)
+
+harmonized_meta <- harmonized_meta %>%
+  mutate(
+    exclude = sample_source %in% c("donor", "control") |
+              (study == "Spindelboeck" & `sample-id` %in% spindelboeck_post_fmt_ids)
+  ) %>%
+  relocate(exclude, .after = sample_source)
 ```
 
 # Writing merged_metadata.tsv
