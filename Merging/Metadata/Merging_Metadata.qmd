@@ -216,8 +216,19 @@ with(harmonized_meta %>%
 
 Build the 16 acute-GVHD outcome columns from the dictionary at
 `Merging/Metadata/Harmonization/outcomes_dictionary.xlsx` using
-`build_gvhd_outcomes()`. The paper-derived Spindelboeck inputs (Supp. Table 1)
-live in `gvhd_paper_derived.tsv`.
+`build_gvhd_outcomes()`.
+
+The eight `_current` columns were redefined by Sophie on 2026-12-16. `_current`
+means "on or after onset", carried forward from the onset day (last observation
+carried forward). It does NOT mean the GVHD is still active. Pre-transplant
+samples are before onset by definition and are coded 0 (not NA). Donor and
+control rows are NA. The baseline analysis dataset will drop the `_current`
+columns later.
+
+"transplant" and "pre-transplant" refer only to the allogeneic HSCT (day 0
+of `sample_day_rel_transplant`); FMT samples in Spindelboeck are
+post-transplant. The only Spindelboeck samples before allo-HSCT day 0 are
+FMT donor stools, which are donor rows.
 
 ```{r}
 source("~/Documents/ODSi/ODSiData/Merging/Metadata/Harmonization/build_gvhd_outcomes.R")
@@ -269,6 +280,20 @@ gvhd_counts <- bind_rows(ever_counts, current_counts) %>%
   mutate(outcome = factor(outcome, levels = gvhd_outcome_cols)) %>%
   arrange(outcome, study)
 print(gvhd_counts, n = Inf)
+
+cat("\nMunich truncation count (Orberg MUC samples with day < 21 in patients",
+    " whose onset_day is exactly 21):\n  ",
+    gvhd_out$munich_truncation_count, "\n", sep = "")
+
+cat("\nSevere-onset-day source counts (patients per study x severe outcome):\n")
+gvhd_out$severe_onset_sources %>%
+  tidyr::pivot_longer(-c(study, person),
+                      names_to = c("outcome", ".value"),
+                      names_pattern = "(overall|gut|skin|liver)_(day|source)") %>%
+  group_by(study, outcome, source) %>%
+  summarise(n = dplyr::n(), .groups = "drop") %>%
+  arrange(study, outcome, dplyr::desc(n)) %>%
+  print(n = Inf)
 
 cat("\nConflicts surfaced:\n")
 print(gvhd_out$conflicts, n = Inf)

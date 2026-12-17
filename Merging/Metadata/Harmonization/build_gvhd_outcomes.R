@@ -5,20 +5,59 @@
 # Builds the 16 acute-GVHD outcome columns from the harmonized metadata and the
 # raw study tables, following the dictionary at
 #   Merging/Metadata/Harmonization/outcomes_dictionary.xlsx
-# which is the spec. Paper-derived patient-level values (Spindelboeck
-# Supp. Table 1) live in gvhd_paper_derived.tsv in this folder; nothing is
-# hard-coded here.
+# which is the spec. Called from Merging/Metadata/Merging_Metadata.qmd.
 #
-# Called from Merging/Metadata/Merging_Metadata.qmd. Exports:
-#   gvhd_outcome_cols        - 16 column names in dictionary order
-#   build_gvhd_outcomes(hm, raw) -> list(outcomes = <tibble>, conflicts = <tibble>)
+# Terminology
+# -----------
+# "transplant" and "pre-transplant" always refer to the allogeneic
+# hematopoietic stem cell / bone marrow transplant (allo-HSCT); day 0 of
+# sample_day_rel_transplant. They never refer to fecal microbiota
+# transplantation. In Spindelboeck, FMT samples (pre-FMT1, post-FMTn) are
+# post-transplant; the only Spindelboeck samples before day 0 are FMT donor
+# stools, which are donor rows.
 #
-# `hm` is result$metadata from harmonize_all(); `raw` is a named list of the
-# raw study tables (artacho, damico, fujimoto, ingham, liu, vallet, jarosch,
-# orberg, spindelboeck) as read in Merging_Metadata.qmd. The harmonizer's
-# person crosswalk is read from Merging/person_crosswalk.tsv if present, else
-# re-derived via harmonize_all when the caller supplies it. For the notebook
-# flow we pass the crosswalk through via build_gvhd_outcomes's optional arg.
+# _current definition (redefined by Sophie 2026-12-16)
+# ----------------------------------------------------
+# _current means "on or after onset", carried forward from the onset day
+# (last observation carried forward). It does NOT mean the GVHD is still
+# active. The baseline analysis dataset will drop the _current columns later.
+#
+# any_X_current, for every sample, in this order:
+#   1. Donor and control rows:                                   NA
+#   2. Patient's any_X_ever == 0:                                0
+#   3. Patient's any_X_ever is NA:                               NA
+#   4. Sample collected before the onset day (incl. pre-HSCT):   0
+#   5. Sample collected on or after the onset day:               1
+#   6. any_X_ever == 1 but onset day unknown, or sample day
+#      unknown with no bound placing it before/after onset:      NA
+#
+# severe_X_current uses dated grades where available, extrapolated otherwise.
+# A patient's severe-onset day for X is the earliest dated day on which the
+# relevant grade/stage is 2 or higher (overall grade II+ for severe_agvhd;
+# that organ's stage 2+ for severe_<organ>). If no dated severe grade exists
+# but severe_X_ever is 1, the severe-onset day is extrapolated to X's onset
+# day. Then:
+#   - severe_X_ever == 0:                                        0
+#   - sample's own dated grade below 2 (after onset, before      0
+#     severe-onset):
+#   - sample < severe-onset day:                                 0
+#   - sample >= severe-onset day:                                1
+#   - severe_X_ever NA, or severe-onset day NA, or sample day
+#     NA with no bound:                                          NA
+#
+# Dated-grade sources per the dictionary:
+#   - Spindelboeck:  organ stage at onset (GVHD_Onset_Grade with
+#                    GVHD_Onset_Organ at GVHD_Onset_Day) and the GVHD status
+#                    recorded at the first FMT (overall grade IV for all ten;
+#                    lower GI stage 2-4). Backfilled to every pre-FMT1
+#                    patient sample as a dated grade on that sample's day
+#                    and carried forward from first FMT.
+#   - Jarosch:       clinical grades at each biopsy -- unused while the
+#                    stool-to-run mapping is DUMMY.
+#   - Orberg:        Current_GVHD_Grade does NOT qualify (within-patient
+#                    constant across active samples; recorded in conflicts).
+#   - Every other study: extrapolated (severe-onset = X's onset day when
+#                    severe_X_ever == 1).
 
 suppressPackageStartupMessages({
   library(dplyr)
@@ -45,11 +84,14 @@ gvhd_outcome_cols <- c(
 OUTCOMES_EVER    <- gvhd_outcome_cols[1:8]
 OUTCOMES_CURRENT <- gvhd_outcome_cols[9:16]
 
-# --- shared helpers ----------------------------------------------------------
+STUDIES <- c("Artacho", "DAmico", "Fujimoto", "Ingham", "Jarosch",
+             "Liu", "Orberg", "Spindelboeck", "Vallet")
+
+# --- small helpers -----------------------------------------------------------
 
 as_num <- function(x) suppressWarnings(as.numeric(x))
 
-# Map a logical to "1"/"0"/NA preserving NA.
+# Logical -> "1"/"0"/NA with NA preserved.
 yn <- function(cond) {
   out <- rep(NA_character_, length(cond))
   out[!is.na(cond) &  cond] <- "1"
@@ -57,12 +99,10 @@ yn <- function(cond) {
   out
 }
 
-# Dictionary shared rule SR7:
-#   1 if any known grade/stage >= 2;
-#   0 if agvhd=0 OR every recorded value < 2 AND nothing missing could be >= 2
-#     (either the overall grade is known and < 2, or all three organ stages
-#      are known and < 2);
-#   NA otherwise.
+# --- _ever helpers (unchanged logic) -----------------------------------------
+# Kept per the task: do not change the eight _ever columns or their rules.
+
+# Dictionary shared rule SR7 for any_severe_ever.
 severe_overall_vec <- function(ag, gr, gu, sk, lv,
                                has_grade, has_gut, has_skin, has_liver) {
   n <- length(ag)
@@ -95,67 +135,6 @@ severe_organ_vec <- function(any_flag, stage) {
   )
 }
 
-# Shared rule SR13 base mask (rules 1 + 2): patient samples with a known
-# transplant-relative sample day >= 0.
-base_valid <- function(sample_source, sample_day) {
-  !is.na(sample_source) & sample_source == "patient" &
-    !is.na(sample_day)  & sample_day >= 0
-}
-
-# apply_onset_rule: rules 3 + 5 for studies with only an onset day.
-#   rule 3: ever == "0" within base_ok -> "0"
-#   rule 5: known onset_day and sample_day < onset_day -> "0"
-#   everything else (post-/at-onset, missing onset_day): NA
-apply_onset_rule <- function(base_ok, ever_val, sample_day, onset_day) {
-  v <- rep(NA_character_, length(sample_day))
-  r3 <- base_ok & !is.na(ever_val) & ever_val == "0"
-  v[r3] <- "0"
-  before <- base_ok & !r3 & !is.na(onset_day) & !is.na(sample_day) &
-            sample_day < onset_day
-  v[before] <- "0"
-  v
-}
-
-# severe_current = "0" when the paired _current = "0", else NA. Used for
-# studies with no per-sample stage.
-severe_from_current <- function(any_current) {
-  ifelse(!is.na(any_current) & any_current == "0", "0", NA_character_)
-}
-
-# --- paper-derived values ----------------------------------------------------
-
-default_paper_derived_path <- function() {
-  file.path(path.expand("~"), "Documents", "ODSi", "ODSiData",
-            "Merging", "Metadata", "Harmonization", "gvhd_paper_derived.tsv")
-}
-
-read_paper_derived <- function(path = default_paper_derived_path()) {
-  if (!file.exists(path)) {
-    stop("Missing gvhd_paper_derived.tsv at ", path, call. = FALSE)
-  }
-  read_tsv(path, show_col_types = FALSE, name_repair = "minimal",
-           col_types = cols(.default = "c"))
-}
-
-# Resolve a paper-derived field. The TSV `person` column holds the ORIGINAL
-# patient identifier used in the paper (e.g. Spindelboeck "A"-"J"); the
-# person_crosswalk maps that to the harmonized person label.
-paper_values <- function(pd, crosswalk, study, field) {
-  rows <- pd %>% filter(.data$study == !!study, .data$field == !!field)
-  if (nrow(rows) == 0) {
-    return(tibble::tibble(person = character(), value = character()))
-  }
-  cx <- crosswalk %>% filter(.data$study == !!study) %>%
-    select(original_person, person)
-  rows %>%
-    rename(original_person = person) %>%
-    left_join(cx, by = "original_person") %>%
-    filter(!is.na(person)) %>%
-    select(person, value)
-}
-
-# --- patient-level view: one row per harmonized (study, person) --------------
-
 patient_frame <- function(hm) {
   hm %>%
     filter(sample_source == "patient", !is.na(person)) %>%
@@ -177,39 +156,22 @@ patient_frame <- function(hm) {
     )
 }
 
-# --- shared _ever builder ---------------------------------------------------
-# cfg$has_* flags describe which overall/organ signals a study records; the
-# organ_mode controls how per-organ ever columns are formed:
-#   "harmonized" - yn(<organ>_gvhd == 1)
-#   "na"         - always NA (study records no organ breakdown)
-# The "stage" column source controls severe_<organ>_ever:
-#   "stage"      - severe_organ_vec(<organ>_gvhd, <organ>_gvhd_stage)
-#   "na"         - always NA.
-
 compute_ever_default <- function(patient, cfg) {
   n <- nrow(patient)
   out <- patient %>% select(study, person)
-  # SR4: any_agvhd_ever = harmonized `agvhd` == 1 for every study on the
-  # "harmonized" track (Artacho, DAmico, Fujimoto, Ingham, Jarosch, Liu,
-  # Orberg, Vallet; dictionary any_agvhd_ever rows).
   out$any_agvhd_ever <- yn(patient$agvhd == 1)
-
-  # SR7: severe_overall rule across whichever signals the study records.
   out$any_severe_agvhd_ever <- severe_overall_vec(
     patient$agvhd, patient$agvhd_grade,
     patient$gut_stage, patient$skin_stage, patient$liver_stage,
     cfg$has_grade, cfg$has_gut, cfg$has_skin, cfg$has_liver
   )
-
   organ <- function(any_mode, any_col) {
-    if (any_mode == "harmonized") yn(any_col == 1)
-    else rep(NA_character_, n)
+    if (any_mode == "harmonized") yn(any_col == 1) else rep(NA_character_, n)
   }
   severe <- function(mode, any_col, stage_col) {
     if (mode == "stage") severe_organ_vec(any_col, stage_col)
     else rep(NA_character_, n)
   }
-
   out$any_gut_agvhd_ever      <- organ(cfg$gut_ever_mode,   patient$gut_any)
   out$any_skin_agvhd_ever     <- organ(cfg$skin_ever_mode,  patient$skin_any)
   out$any_liver_agvhd_ever    <- organ(cfg$liver_ever_mode, patient$liver_any)
@@ -219,25 +181,100 @@ compute_ever_default <- function(patient, cfg) {
   out
 }
 
-# --- study input functions ---------------------------------------------------
-# Each gvhd_inputs_<study>() returns a list:
-#   patient:         tibble with one row per harmonized person for that study,
-#                    carrying the severity inputs the dictionary names.
-#   ever:            tibble (study, person, 8 _ever columns) with that study's
-#                    _ever values already resolved via the shared helpers.
-#   sample_extras:   optional tibble (`sample-id`, <sample-level signals>)
-#                    joined to the sample view before _current is computed.
-#   current_strategy: tag the _current builder dispatches on.
+# --- shared _current helpers ------------------------------------------------
+# any_current_core applies rules 1-6 of the redefined any_X_current.
+#   sample_source, sample_day : per sample
+#   ever_val                  : the patient's any_X_ever ("1"/"0"/NA), same length
+#   onset_day                 : the patient's X onset day, same length
+# NOTE: pre-transplant samples (sample_day < 0) are BEFORE onset by definition
+# (rule 4), so they are coded 0 when ever == 1, not NA. Only donor/control
+# rows are NA by rule 1.
 
-# Artacho
+any_current_core <- function(sample_source, sample_day, ever_val, onset_day) {
+  is_patient <- !is.na(sample_source) & sample_source == "patient"
+  v <- rep(NA_character_, length(sample_day))
+  v[!is_patient] <- NA_character_                 # rule 1
+  # rule 2: ever == 0  -> 0
+  v[is_patient & !is.na(ever_val) & ever_val == "0"] <- "0"
+  pos <- is_patient & !is.na(ever_val) & ever_val == "1"
+  # rule 4: sample_day < onset_day -> 0
+  before <- pos & !is.na(sample_day) & !is.na(onset_day) &
+            sample_day <  onset_day
+  v[before] <- "0"
+  # rule 5: sample_day >= onset_day -> 1
+  after  <- pos & !is.na(sample_day) & !is.na(onset_day) &
+            sample_day >= onset_day
+  v[after]  <- "1"
+  # rule 3 (ever NA) and rule 6 (ever == 1 but day/onset unknown) -> NA (default)
+  v
+}
+
+# severe_current_core applies the redefined severe_X_current rule.
+#   sample_dated_grade : optional per-sample dated grade (NULL or numeric
+#                        vector). Overrides the day comparison:
+#                          dated_grade >= 2 -> 1
+#                          dated_grade <  2 -> 0
+
+severe_current_core <- function(sample_source, sample_day,
+                                severe_ever, severe_onset_day,
+                                sample_dated_grade = NULL) {
+  is_patient <- !is.na(sample_source) & sample_source == "patient"
+  v <- rep(NA_character_, length(sample_day))
+  v[!is_patient] <- NA_character_
+  v[is_patient & !is.na(severe_ever) & severe_ever == "0"] <- "0"
+  pos <- is_patient & !is.na(severe_ever) & severe_ever == "1"
+  before <- pos & !is.na(sample_day) & !is.na(severe_onset_day) &
+            sample_day <  severe_onset_day
+  v[before] <- "0"
+  after  <- pos & !is.na(sample_day) & !is.na(severe_onset_day) &
+            sample_day >= severe_onset_day
+  v[after]  <- "1"
+  if (!is.null(sample_dated_grade)) {
+    # A dated grade on this sample overrides the day comparison.
+    v[pos & !is.na(sample_dated_grade) & sample_dated_grade >= 2] <- "1"
+    v[pos & !is.na(sample_dated_grade) & sample_dated_grade <  2] <- "0"
+  }
+  v
+}
+
+# severe_onset_extrapolate returns, per patient, the extrapolated severe-onset
+# day when no dated severe grade exists: X's onset day if severe_X_ever == 1,
+# else NA.
+
+severe_onset_extrapolate <- function(severe_ever, onset_day) {
+  dplyr::if_else(!is.na(severe_ever) & severe_ever == "1", onset_day, NA_real_)
+}
+
+# --- Spindelboeck paper-derived constant ------------------------------------
+# Supp. Table 1 (Spindelboeck 2021) records overall grade IV for every patient
+# at the first FMT. 4 on the Glucksberg I-IV scale. Spindelboeck is the only
+# study that needs a paper-sourced constant here; the dictionary carries no
+# other paper-derived values for the _current columns.
+
+SPIND_FIRST_FMT_OVERALL_GRADE <- 4L
+
+# --- study input functions --------------------------------------------------
+# Each gvhd_inputs_<study>() returns a list with:
+#   patient              : one row per harmonized person for that study, with
+#                          the severity inputs and per-outcome onset days.
+#   ever                 : tibble (study, person, 8 _ever columns).
+#   severe_onset         : tibble (study, person, overall/gut/skin/liver
+#                          severe-onset day + source tag).
+#   sample_extras        : optional tibble (`sample-id`, sample-level signals
+#                          joined before _current is computed).
+#   current_strategy     : tag the _current builder dispatches on.
+# Comments cite the dictionary rule and the source column at the point of use.
+
+# -- Artacho ----------------------------------------------------------------
 # Dictionary:
-#   any_<outcome>_ever          <- harmonized `agvhd` / `gut_gvhd` / `skin_gvhd` /
-#                                   `liver_gvhd` (LGI-only caveat on gut)
-#   any_severe_agvhd_ever       <- severe_overall(.) with grade + gut + skin + liver
-#   severe_<organ>_ever         <- severe_organ(., stage)
-#   _current                    <- paper statement: every post-transplant patient
-#                                   sample -> 0 (Decided 2026-12-16).
-gvhd_inputs_artacho <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   from harmonized `agvhd`, `gut_gvhd`, `skin_gvhd`, `liver_gvhd` and
+#           their stages (severe_overall uses all four).
+#   _current paper statement: Artacho Results "All samples were collected
+#            before GVHD development"; Discussion "were always collected
+#            before GVHD development". Every patient sample, pre-transplant
+#            included, is 0 for all eight _current outcomes. No onset days
+#            in the source.
+gvhd_inputs_artacho <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Artacho")
   ever <- compute_ever_default(pat, list(
     has_grade = TRUE, has_gut = TRUE, has_skin = TRUE, has_liver = TRUE,
@@ -245,21 +282,26 @@ gvhd_inputs_artacho <- function(hm, raw, person_crosswalk, paper_derived) {
     liver_ever_mode = "harmonized",
     gut_sev_mode = "stage", skin_sev_mode = "stage", liver_sev_mode = "stage"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "artacho_zero")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_blank(pat$study, pat$person,
+                                      overall_source = "study_override",
+                                      gut_source     = "study_override",
+                                      skin_source    = "study_override",
+                                      liver_source   = "study_override"),
+    sample_extras = NULL, current_strategy = "artacho_zero"
+  )
 }
 
-# DAmico
+# -- DAmico ------------------------------------------------------------------
 # Dictionary:
-#   any_<outcome>_ever          <- harmonized `agvhd` / `gut_gvhd` / `skin_gvhd` /
-#                                   `liver_gvhd`
-#   any_severe_agvhd_ever       <- severe_overall(.) with organ stages only
-#                                   (no overall grade recorded)
-#   severe_<organ>_ever         <- severe_organ(., stage)
-#   _current                    <- apply_onset_rule with harmonized onset day
-#                                   (single shared onset day); severe_current
-#                                   inherits from current (no per-sample stage).
-gvhd_inputs_damico <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   harmonized `gut_gvhd`, `skin_gvhd`, `liver_gvhd` (`AGVHD = +`) and
+#           their stages at onset; no overall grade recorded.
+#   _current organ onset days (all three equal to the single shared
+#            `gvhd_day` in Table S2); severity extrapolated.
+#   Caveat   overall onset copied onto every involved organ, so a sample
+#            between overall onset and an organ's true onset is coded 1.
+gvhd_inputs_damico <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "DAmico")
   ever <- compute_ever_default(pat, list(
     has_grade = FALSE, has_gut = TRUE, has_skin = TRUE, has_liver = TRUE,
@@ -267,18 +309,18 @@ gvhd_inputs_damico <- function(hm, raw, person_crosswalk, paper_derived) {
     liver_ever_mode = "harmonized",
     gut_sev_mode = "stage", skin_sev_mode = "stage", liver_sev_mode = "stage"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "onset_arith")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_extrapolate_all(ever, pat),
+    sample_extras = NULL, current_strategy = "default"
+  )
 }
 
-# Fujimoto
-# Dictionary:
-#   any_<outcome>_ever          <- harmonized `agvhd` / `gut_gvhd` / `skin_gvhd` /
-#                                   `liver_gvhd` (Supp. Table 2 Max stages)
-#   any_severe_agvhd_ever       <- severe_overall(.) using Max grade + Max organ
-#   severe_<organ>_ever         <- severe_organ(., Max stage)
-#   _current                    <- apply_onset_rule with overall onset day
-gvhd_inputs_fujimoto <- function(hm, raw, person_crosswalk, paper_derived) {
+# -- Fujimoto ----------------------------------------------------------------
+# Dictionary: same shape as DAmico. Onset days per harmonized agvhd_day /
+# <organ>_gvhd_day_rel_transplant; organ onset copied from overall onset
+# (same caveat).
+gvhd_inputs_fujimoto <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Fujimoto")
   ever <- compute_ever_default(pat, list(
     has_grade = TRUE, has_gut = TRUE, has_skin = TRUE, has_liver = TRUE,
@@ -286,62 +328,65 @@ gvhd_inputs_fujimoto <- function(hm, raw, person_crosswalk, paper_derived) {
     liver_ever_mode = "harmonized",
     gut_sev_mode = "stage", skin_sev_mode = "stage", liver_sev_mode = "stage"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "onset_arith")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_extrapolate_all(ever, pat),
+    sample_extras = NULL, current_strategy = "default"
+  )
 }
 
-# Ingham
+# -- Ingham ------------------------------------------------------------------
 # Dictionary:
-#   any_agvhd_ever              <- harmonized `agvhd` (registry overall grade)
-#   any_severe_agvhd_ever       <- grade >= 2 (overall grade only, no organ)
-#   any_<organ>_ever / severe   <- NA (no organ breakdown in the source)
-#   _current                    <- apply_onset_rule on overall agvhd_day
-#                                   (overall only; organ _current all NA).
-gvhd_inputs_ingham <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   overall grade only (registry); organ _ever NA.
+#   _current any_agvhd_current from harmonized agvhd_day; organ _current NA.
+#   severe_agvhd_current extrapolated from overall grade; organ severe NA.
+gvhd_inputs_ingham <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Ingham")
   ever <- compute_ever_default(pat, list(
     has_grade = TRUE, has_gut = FALSE, has_skin = FALSE, has_liver = FALSE,
     gut_ever_mode = "na", skin_ever_mode = "na", liver_ever_mode = "na",
     gut_sev_mode = "na", skin_sev_mode = "na", liver_sev_mode = "na"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "onset_overall_only")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_extrapolate_all(ever, pat),
+    sample_extras = NULL, current_strategy = "default"
+  )
 }
 
-# Jarosch
+# -- Jarosch -----------------------------------------------------------------
 # Dictionary:
-#   any_agvhd_ever / any_gut_agvhd_ever         <- harmonized `agvhd` / `gut_gvhd`
-#                                                  (patient-max of `clinical GvHD
-#                                                  total` / `clinical GvHD GI`)
-#   any_severe_agvhd_ever / severe_gut_agvhd_ever <- severe_overall(.) with
-#                                                    grade + gut; severe_organ for gut
-#   any_<skin|liver>_ever / severe              <- NA (GI-only study)
-#   _current                                    <- NA for all eight (DUMMY
-#                                                   stool-to-run mapping;
-#                                                   Decided 2026-12-16).
-gvhd_inputs_jarosch <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   harmonized `clinical GvHD total` / `clinical GvHD GI` patient max;
+#           skin/liver _ever NA.
+#   _current all eight NA until the authors' stool-to-run mapping replaces
+#            Jarosch2023/Metadata/jarosch_stool_to_run_DUMMY.tsv. Do NOT
+#            compute provisional values from the DUMMY mapping.
+gvhd_inputs_jarosch <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Jarosch")
   ever <- compute_ever_default(pat, list(
     has_grade = TRUE, has_gut = TRUE, has_skin = FALSE, has_liver = FALSE,
     gut_ever_mode = "harmonized", skin_ever_mode = "na", liver_ever_mode = "na",
     gut_sev_mode = "stage", skin_sev_mode = "na", liver_sev_mode = "na"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "all_na")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_blank(pat$study, pat$person,
+                                      overall_source = "DUMMY_mapping",
+                                      gut_source     = "DUMMY_mapping",
+                                      skin_source    = NA_character_,
+                                      liver_source   = NA_character_),
+    sample_extras = NULL, current_strategy = "all_na"
+  )
 }
 
-# Liu
+# -- Liu ---------------------------------------------------------------------
 # Dictionary:
-#   any_agvhd_ever / any_gut / any_skin / any_liver  <- harmonized (overall `agvhd`,
-#                                                       gut/skin/liver from
-#                                                       `agvhd_organ` tokens)
-#   any_severe_agvhd_ever                              <- grade >= 2 (overall)
-#   severe_<organ>_ever                                <- NA (Liu's _stage holds
-#                                                       the overall grade, not organ)
-#   _current                                           <- NA for all eight (every
-#                                                       Liu sample is pre-conditioning
-#                                                       by study design).
-gvhd_inputs_liu <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   harmonized `agvhd` and organ tokens; overall grade used for
+#           severe_agvhd (no organ severity in Liu).
+#   _current every Liu sample is pre-conditioning (study design). Rule 4
+#            codes recipient samples as 0 (pre-transplant -> before onset).
+#            Donors remain NA.
+gvhd_inputs_liu <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Liu")
   ever <- compute_ever_default(pat, list(
     has_grade = TRUE, has_gut = FALSE, has_skin = FALSE, has_liver = FALSE,
@@ -349,48 +394,50 @@ gvhd_inputs_liu <- function(hm, raw, person_crosswalk, paper_derived) {
     liver_ever_mode = "harmonized",
     gut_sev_mode = "na", skin_sev_mode = "na", liver_sev_mode = "na"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "all_na")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_blank(pat$study, pat$person,
+                                      overall_source = "study_override",
+                                      gut_source     = "study_override",
+                                      skin_source    = "study_override",
+                                      liver_source   = "study_override"),
+    sample_extras = NULL, current_strategy = "liu_recipient_zero"
+  )
 }
 
-# Vallet
-# Dictionary:
-#   any_agvhd_ever              <- harmonized `agvhd` (source `agvhd == 1`)
-#   any_severe_agvhd_ever       <- grade >= 2 (overall; `grad.agvhd`)
-#   any_<organ>_ever / severe   <- NA (overall grade only)
-#   _current                    <- apply_onset_rule on agvhd_day (= dat.agvhd - dat.hsct)
-gvhd_inputs_vallet <- function(hm, raw, person_crosswalk, paper_derived) {
+# -- Vallet ------------------------------------------------------------------
+# Dictionary: overall grade only. Organ _ever NA; organ _current NA.
+gvhd_inputs_vallet <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Vallet")
   ever <- compute_ever_default(pat, list(
     has_grade = TRUE, has_gut = FALSE, has_skin = FALSE, has_liver = FALSE,
     gut_ever_mode = "na", skin_ever_mode = "na", liver_ever_mode = "na",
     gut_sev_mode = "na", skin_sev_mode = "na", liver_sev_mode = "na"
   ))
-  list(patient = pat, ever = ever, sample_extras = NULL,
-       current_strategy = "onset_overall_only")
+  list(
+    patient = pat, ever = ever,
+    severe_onset = severe_onset_extrapolate_all(ever, pat),
+    sample_extras = NULL, current_strategy = "default"
+  )
 }
 
-# Orberg
+# -- Orberg ------------------------------------------------------------------
 # Dictionary:
-#   any_agvhd_ever == any_gut_agvhd_ever    <- harmonized `agvhd` / `gut_gvhd`
-#                                              (Orberg records GI only, so
-#                                               any_agvhd mirrors gut_agvhd)
-#   any_severe_agvhd_ever == severe_gut_ever <- `gut_gvhd_stage == 3`
-#                                              (pooled grades 2-4; paper's
-#                                               severe GI definition)
-#   any_<skin|liver>_ever / severe          <- NA
-#   _current (any)                          <- rule 3 (ever=0 -> 0) then rule 4:
-#                                              raw `Current_GVHD_Grade` > 0 -> 1;
-#                                              == 0 -> 0 (joined on sample-id).
-#   _current (severe)                       <- Current_GVHD_Grade 0 -> 0;
-#                                              active (>0) AND pat_gut_stage==1
-#                                              -> 0 (grade-1 patient = nonsevere);
-#                                              active AND pat_gut_stage==3 -> NA
-#                                              (severe pool, per-sample severity
-#                                               unknown). Rule 4 outranks rule 5:
-#                                              a sample active before onset
-#                                              keeps the direct status.
-gvhd_inputs_orberg <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   harmonized `agvhd` / `gut_gvhd` (GI only; any_agvhd mirrors
+#           any_gut). any_severe_agvhd_ever / severe_gut_ever use
+#           `gut_gvhd_stage == 3` (pooled grades 2-4). Skin/liver NA.
+#   _current any_: patient onset day = harmonized `agvhd_day_rel_transplant`
+#           (equal to `gut_gvhd_day_rel_transplant` here). POST samples have
+#           raw Day = "35+" / NA sample_day but were taken on or after day
+#           35: code 1 when onset_day <= 35, NA when later or unknown.
+#   _current severe: extrapolated (no dated grade qualifies; Current_GVHD_Grade
+#           is a patient-level constant across active samples and goes to
+#           the conflicts tibble only).
+#   Caveat   Munich onset days before day 21 were landmark-truncated to day
+#           21 in the paper data; Munich samples with day < 21 in patients
+#           whose onset day is exactly 21 are coded 0 instead of 1. The
+#           count is reported.
+gvhd_inputs_orberg <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Orberg")
 
   n <- nrow(pat)
@@ -416,292 +463,489 @@ gvhd_inputs_orberg <- function(hm, raw, person_crosswalk, paper_derived) {
   ever$any_liver_agvhd_ever   <- rep(NA_character_, n)
   ever$severe_liver_agvhd_ever<- rep(NA_character_, n)
 
-  # Sample-level: raw `Current_GVHD_Grade` joined on `sample-id` (source:
-  # OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv).
-  # transmute()-shadowing gotcha: `Current_GVHD_Grade` is also a bare name;
-  # the explicit transmute() here is safe because we only read, don't reuse.
+  # Sample-level POST flag from the raw `Day` column
+  # (OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv). "35+" = taken on or
+  # after day 35; day NA in the harmonized output.
   orberg_raw <- raw$orberg
   sample_extras <- orberg_raw %>%
     transmute(
-      `sample-id`            = as.character(.data$`sample-id`),
-      orberg_current_grade   = as_num(.data$`Current_GVHD_Grade`)
+      `sample-id`         = as.character(.data$`sample-id`),
+      orberg_post_35      = !is.na(.data$Day) & .data$Day == "35+",
+      orberg_center       = as.character(.data$Center)
     )
-  list(patient = pat, ever = ever, sample_extras = sample_extras,
-       current_strategy = "orberg")
+
+  # severe-onset day: extrapolate from onset_day where severe_ever == 1.
+  sev_onset <- tibble::tibble(
+    study = "Orberg", person = pat$person,
+    overall_day    = severe_onset_extrapolate(ever$any_severe_agvhd_ever, pat$agvhd_day),
+    overall_source = if_else(!is.na(ever$any_severe_agvhd_ever) &
+                               ever$any_severe_agvhd_ever == "1",
+                             "extrapolated", NA_character_),
+    gut_day        = severe_onset_extrapolate(ever$severe_gut_agvhd_ever, pat$agvhd_day),
+    gut_source     = if_else(!is.na(ever$severe_gut_agvhd_ever) &
+                               ever$severe_gut_agvhd_ever == "1",
+                             "extrapolated", NA_character_),
+    skin_day       = NA_real_, skin_source = NA_character_,
+    liver_day      = NA_real_, liver_source = NA_character_
+  )
+
+  list(
+    patient = pat, ever = ever,
+    severe_onset = sev_onset,
+    sample_extras = sample_extras, current_strategy = "orberg"
+  )
 }
 
-# Spindelboeck
+# -- Spindelboeck ------------------------------------------------------------
 # Dictionary:
-#   any_agvhd_ever / any_gut_ever           <- every patient -> 1 (inclusion,
-#                                              steroid-refractory intestinal aGVHD)
-#   any_severe_agvhd_ever / severe_gut_ever <- every patient -> 1 (Supp. Table 1
-#                                              grade IV at first FMT; lower-GI
-#                                              2-4 at first FMT)
-#   any_skin_ever                           <- raw `GVHD_Onset_Organ` contains
-#                                              "skin" -> 1; else NA
-#   severe_skin_ever                        <- onset organ contains "skin" AND
-#                                              `GVHD_Onset_Grade` >= 2 -> 1; else NA
-#   any_liver_ever / severe_liver_ever      <- symmetric with "liver"
-#   _current any_agvhd / any_gut            <- responders with a discharge day
-#                                              (A +119, B +95, G +215, H +564,
-#                                               Supp. Table 1 Clinical response):
-#                                              patient samples on or before the
-#                                              discharge day -> 1; later -> NA.
-#                                              NA sample days use Time "<N" upper
-#                                              bound vs. discharge day.
-#                                              Undischarged patients (C, D, E,
-#                                              F, I, J): every patient sample -> 1.
-#   _current severe (any/gut)               <- pre-FMT1 (sample_title has
-#                                              "pre-treatment" or "pre-FMT1")
-#                                              -> 1. Post-FMT1: 1 for
-#                                              non-responders (C,E,F,I,J, NC or
-#                                              n/a); NA for responders
-#                                              (A,B,D,G,H, CR or PR).
-#   _current skin / liver                    <- NA (no per-sample organ status)
-gvhd_inputs_spindelboeck <- function(hm, raw, person_crosswalk, paper_derived) {
+#   _ever   every patient any_agvhd_ever = any_gut_ever = any_severe_agvhd =
+#           severe_gut = 1 (inclusion; Supp. Table 1 overall grade IV and
+#           lower GI stage 2-4 at first FMT). Skin/liver _ever from raw
+#           GVHD_Onset_Organ containing "skin"/"liver" and
+#           `GVHD_Onset_Grade` for severe_<organ>_ever.
+#   _current every patient sample is on or after GVHD onset (FMT was given
+#           for refractory GVHD). Assertion checked. any_agvhd_current and
+#           any_gut_agvhd_current = 1 for every patient sample, including
+#           samples whose day is NA. Severity uses dated grades:
+#             * onset grade at GVHD_Onset_Day (if organ matches and grade >= 2)
+#             * first-FMT grade at first_fmt_day
+#             * backfilled to every pre-FMT1 patient sample as a dated grade
+#               on that sample's day
+#           and extrapolates from onset day only for the organ severe
+#           outcomes where no first-FMT stage is recorded (skin, liver).
+#   FMT donor stools are donor rows (NA).
+gvhd_inputs_spindelboeck <- function(hm, raw, person_crosswalk) {
   pat <- patient_frame(hm) %>% filter(study == "Spindelboeck")
   n <- nrow(pat)
 
-  # Patient-level onset organ / grade from the raw TSV (source columns
-  # `GVHD_Onset_Organ`, `GVHD_Onset_Grade` live on the patient's row in
-  # Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv). Join via person
-  # crosswalk because these are patient-level values.
   spind_raw <- raw$spindelboeck
   pat_map <- person_crosswalk %>%
     filter(study == "Spindelboeck") %>%
     select(person, original_person)
-  # Collapse to one row per paper patient: some raw rows (e.g. donor rows that
-  # carry the recipient's Patient letter) have NA GVHD_Onset_Organ / _Grade.
-  # Take any non-NA onset reading as the patient's canonical onset row.
-  spind_onset <- spind_raw %>%
-    filter(!is.na(.data$Patient),
-           !is.na(.data$GVHD_Onset_Organ) | !is.na(.data$GVHD_Onset_Grade)) %>%
-    group_by(Patient) %>%
+
+  # Collapse to one patient-level row from the raw TSV. Donor rows that carry
+  # the recipient's Patient letter have NA onset fields, so take the first
+  # non-NA reading per Patient.
+  raw_patient <- spind_raw %>%
+    filter(!is.na(.data$Patient)) %>%
+    group_by(.data$Patient) %>%
     summarise(
-      onset_organ = tolower(first(.data$GVHD_Onset_Organ[!is.na(.data$GVHD_Onset_Organ)])),
-      onset_grade = as_num(first(.data$GVHD_Onset_Grade[!is.na(.data$GVHD_Onset_Grade)])),
+      onset_day            = as_num(first(.data$GVHD_Onset_Day[!is.na(.data$GVHD_Onset_Day)])),
+      onset_organ          = tolower(first(.data$GVHD_Onset_Organ[!is.na(.data$GVHD_Onset_Organ)])),
+      onset_grade          = as_num(first(.data$GVHD_Onset_Grade[!is.na(.data$GVHD_Onset_Grade)])),
+      # `gut_gvhd_grade` is the lower GI stage at the first FMT (per the
+      # Spindelboeck data dictionary; not at onset).
+      first_fmt_gut_stage  = as_num(first(.data$gut_gvhd_grade[!is.na(.data$gut_gvhd_grade)])),
+      # `fmt_cycle_day` is the day of each sample's FMT cycle. The smallest
+      # value per patient is the first-FMT day.
+      first_fmt_day        = suppressWarnings(min(as_num(
+                                .data$fmt_cycle_day[!is.na(.data$fmt_cycle_day)]),
+                                na.rm = TRUE)),
       .groups = "drop"
     ) %>%
     left_join(pat_map, by = c("Patient" = "original_person")) %>%
-    filter(!is.na(person)) %>%
-    select(person, onset_organ, onset_grade)
-  onset <- tibble::tibble(person = pat$person) %>%
-    left_join(spind_onset, by = "person")
+    filter(!is.na(person))
+  raw_patient$first_fmt_day[is.infinite(raw_patient$first_fmt_day)] <- NA_real_
+
+  # Attach raw per-patient fields to the harmonized patient frame.
+  pat <- pat %>% left_join(
+    raw_patient %>% select(person, onset_day, onset_organ, onset_grade,
+                           first_fmt_gut_stage, first_fmt_day),
+    by = "person"
+  )
 
   ever <- pat %>% select(study, person)
-  # Every patient: inclusion rule.
-  ever$any_agvhd_ever        <- rep("1", n)
-  ever$any_severe_agvhd_ever <- rep("1", n)
+  ever$any_agvhd_ever        <- rep("1", n)   # inclusion
+  ever$any_severe_agvhd_ever <- rep("1", n)   # Supp. Table 1 grade IV
   ever$any_gut_agvhd_ever    <- rep("1", n)
   ever$severe_gut_agvhd_ever <- rep("1", n)
-  ever$any_skin_agvhd_ever   <- ifelse(
-    !is.na(onset$onset_organ) & grepl("skin", onset$onset_organ),
-    "1", NA_character_
-  )
+  onset_has_skin  <- !is.na(pat$onset_organ) & grepl("skin",  pat$onset_organ)
+  onset_has_liver <- !is.na(pat$onset_organ) & grepl("liver", pat$onset_organ)
+  ever$any_skin_agvhd_ever   <- ifelse(onset_has_skin, "1", NA_character_)
   ever$severe_skin_agvhd_ever <- ifelse(
-    !is.na(onset$onset_organ) & grepl("skin", onset$onset_organ) &
-      !is.na(onset$onset_grade) & onset$onset_grade >= 2,
+    onset_has_skin & !is.na(pat$onset_grade) & pat$onset_grade >= 2,
     "1", NA_character_
   )
-  ever$any_liver_agvhd_ever <- ifelse(
-    !is.na(onset$onset_organ) & grepl("liver", onset$onset_organ),
-    "1", NA_character_
-  )
+  ever$any_liver_agvhd_ever   <- ifelse(onset_has_liver, "1", NA_character_)
   ever$severe_liver_agvhd_ever <- ifelse(
-    !is.na(onset$onset_organ) & grepl("liver", onset$onset_organ) &
-      !is.na(onset$onset_grade) & onset$onset_grade >= 2,
+    onset_has_liver & !is.na(pat$onset_grade) & pat$onset_grade >= 2,
     "1", NA_character_
   )
 
-  # Sample-level signals from raw: `sample_title` and `Time` (sample-id level,
-  # from Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv).
-  sample_extras <- spind_raw %>%
-    transmute(
-      `sample-id`           = as.character(.data$`sample-id`),
-      spind_sample_title    = as.character(.data$sample_title),
-      spind_time            = as.character(.data$Time)
-    )
+  # Per-patient severe-onset days and sources.
+  #
+  # severe_agvhd: onset day if onset_grade >= 2 (dated at onset for ANY organ
+  #               >= 2); else first_fmt_day (overall grade IV; always 4 per
+  #               Supp. Table 1).
+  # severe_gut:   onset day if onset_grade >= 2 AND onset_organ includes any
+  #               GI segment; else first_fmt_day IF first_fmt_gut_stage >= 2.
+  # severe_skin:  onset day if onset_organ includes skin AND onset_grade >= 2;
+  #               else NA (no first-FMT skin stage in source).
+  # severe_liver: analogous.
+  onset_overall_dated <- !is.na(pat$onset_grade) & pat$onset_grade >= 2
+  onset_gut_dated     <- onset_overall_dated &
+                        !is.na(pat$onset_organ) & grepl("gut", pat$onset_organ)
+  onset_skin_dated    <- onset_overall_dated & onset_has_skin
+  onset_liver_dated   <- onset_overall_dated & onset_has_liver
+  first_fmt_overall_dated <- !is.na(pat$first_fmt_day)  # grade IV always >= 2
+  first_fmt_gut_dated     <- !is.na(pat$first_fmt_day) &
+                             !is.na(pat$first_fmt_gut_stage) &
+                             pat$first_fmt_gut_stage >= 2
 
-  # Paper-derived per-patient fields (Supp. Table 1 Clinical response).
-  discharge <- paper_values(paper_derived, person_crosswalk,
-                            "Spindelboeck", "discharge_day") %>%
-    rename(discharge_day = value) %>%
-    mutate(discharge_day = as_num(discharge_day))
-  response <- paper_values(paper_derived, person_crosswalk,
-                           "Spindelboeck", "clinical_response") %>%
-    rename(clinical_response = value)
+  sev_overall_day <- dplyr::case_when(
+    onset_overall_dated                           ~ pat$onset_day,
+    first_fmt_overall_dated                       ~ pat$first_fmt_day,
+    TRUE                                          ~ NA_real_
+  )
+  sev_overall_source <- dplyr::case_when(
+    onset_overall_dated                           ~ "dated_at_onset",
+    first_fmt_overall_dated                       ~ "dated_at_first_fmt",
+    TRUE                                          ~ NA_character_
+  )
+  sev_gut_day <- dplyr::case_when(
+    onset_gut_dated                               ~ pat$onset_day,
+    first_fmt_gut_dated                           ~ pat$first_fmt_day,
+    TRUE                                          ~ NA_real_
+  )
+  sev_gut_source <- dplyr::case_when(
+    onset_gut_dated                               ~ "dated_at_onset",
+    first_fmt_gut_dated                           ~ "dated_at_first_fmt",
+    TRUE                                          ~ NA_character_
+  )
+  sev_skin_day <- dplyr::case_when(
+    onset_skin_dated                              ~ pat$onset_day,
+    TRUE                                          ~ NA_real_
+  )
+  sev_skin_source <- dplyr::case_when(
+    onset_skin_dated                              ~ "dated_at_onset",
+    TRUE                                          ~ NA_character_
+  )
+  sev_liver_day <- dplyr::case_when(
+    onset_liver_dated                             ~ pat$onset_day,
+    TRUE                                          ~ NA_real_
+  )
+  sev_liver_source <- dplyr::case_when(
+    onset_liver_dated                             ~ "dated_at_onset",
+    TRUE                                          ~ NA_character_
+  )
 
-  # Attach discharge/response so the _current builder can join per-sample.
-  attr(sample_extras, "spind_patient_fields") <-
-    discharge %>% full_join(response, by = "person")
+  sev_onset <- tibble::tibble(
+    study = "Spindelboeck", person = pat$person,
+    overall_day = sev_overall_day, overall_source = sev_overall_source,
+    gut_day     = sev_gut_day,     gut_source     = sev_gut_source,
+    skin_day    = sev_skin_day,    skin_source    = sev_skin_source,
+    liver_day   = sev_liver_day,   liver_source   = sev_liver_source
+  )
 
-  list(patient = pat, ever = ever, sample_extras = sample_extras,
-       current_strategy = "spindelboeck")
+  # Sample-level signals.
+  #   sample_title:        for identifying pre-FMT1 samples (pre-treatment or
+  #                        pre-FMT1); all other sample titles are post-FMT1.
+  #   Time:                parse "<N" upper bound for NA-day samples.
+  #   dated_grade_<outcome>: first-FMT grade carried to every patient sample.
+  #     On pre-FMT1 samples this is the backfill explicitly named in the
+  #     dictionary ("treating them as dated grades measured on those
+  #     samples"). On post-FMT1 samples it is LOCF from the first FMT
+  #     ("carry them forward from there"). For skin/liver the dated grade
+  #     is the onset stage, carried forward to every patient sample of a
+  #     patient whose onset organ includes that organ.
+  is_pre_fmt1 <- !is.na(spind_raw$sample_title) &
+    grepl("pre-treatment|pre-FMT1($|[^0-9])", spind_raw$sample_title,
+          ignore.case = TRUE, perl = TRUE)
+  first_fmt_gut_lookup   <- setNames(pat$first_fmt_gut_stage, pat$person)
+  onset_grade_lookup     <- setNames(pat$onset_grade,          pat$person)
+  onset_organ_lookup     <- setNames(pat$onset_organ,          pat$person)
+  row_person <- pat_map$person[match(spind_raw$Patient, pat_map$original_person)]
+  row_first_fmt_gut <- first_fmt_gut_lookup[row_person]
+  row_onset_grade   <- onset_grade_lookup[row_person]
+  row_onset_organ   <- onset_organ_lookup[row_person]
+  is_patient_row <- !is.na(row_person) &
+    (!is.na(spind_raw$sample_type) & spind_raw$sample_type == "patient")
+
+  sample_extras <- tibble::tibble(
+    `sample-id`               = as.character(spind_raw$`sample-id`),
+    spind_sample_title        = as.character(spind_raw$sample_title),
+    spind_time_upper          = suppressWarnings(as.numeric(
+                                   sub("^<", "", as.character(spind_raw$Time)))),
+    spind_pre_fmt1            = is_pre_fmt1,
+    spind_dated_overall       = ifelse(is_patient_row,
+                                       SPIND_FIRST_FMT_OVERALL_GRADE, NA_real_),
+    spind_dated_gut           = ifelse(is_patient_row,
+                                       as.numeric(row_first_fmt_gut), NA_real_),
+    spind_dated_skin          = ifelse(is_patient_row &
+                                        !is.na(row_onset_organ) &
+                                        grepl("skin", row_onset_organ),
+                                       as.numeric(row_onset_grade), NA_real_),
+    spind_dated_liver         = ifelse(is_patient_row &
+                                        !is.na(row_onset_organ) &
+                                        grepl("liver", row_onset_organ),
+                                       as.numeric(row_onset_grade), NA_real_)
+  )
+
+  list(
+    patient = pat, ever = ever,
+    severe_onset = sev_onset,
+    sample_extras = sample_extras, current_strategy = "spindelboeck"
+  )
 }
 
-# --- shared _current builder --------------------------------------------------
-# Per-strategy branch. `samples` already has every per-study patient-level
-# input and extras joined.
-#
-# Strategies and their dictionary justification:
-#   "artacho_zero"       - Artacho paper statement: every post-transplant
-#                          patient sample -> 0 (Decided 2026-12-16).
-#   "all_na"             - Liu (every sample pre-conditioning) and Jarosch
-#                          (DUMMY stool-to-run mapping). All eight _current NA.
-#   "onset_arith"        - DAmico, Fujimoto: apply_onset_rule for any_agvhd,
-#                          any_gut, any_skin, any_liver; severe_* inherit from
-#                          their _current via severe_from_current.
-#   "onset_overall_only" - Ingham, Vallet: apply_onset_rule for any_agvhd only;
-#                          severe_agvhd inherits from current; organ _current NA.
-#   "orberg"             - Current_GVHD_Grade -> rule 4; severity rule above.
-#   "spindelboeck"       - discharge-day / response-category rule above.
+# severe_onset_blank: helper for studies that override the _current rule.
+severe_onset_blank <- function(study, person,
+                               overall_source = NA_character_,
+                               gut_source     = NA_character_,
+                               skin_source    = NA_character_,
+                               liver_source   = NA_character_) {
+  n <- length(person)
+  tibble::tibble(
+    study = study, person = person,
+    overall_day = rep(NA_real_, n), overall_source = rep(overall_source, n),
+    gut_day     = rep(NA_real_, n), gut_source     = rep(gut_source,     n),
+    skin_day    = rep(NA_real_, n), skin_source    = rep(skin_source,    n),
+    liver_day   = rep(NA_real_, n), liver_source   = rep(liver_source,   n)
+  )
+}
 
-compute_current_for_study <- function(samples, strategy) {
+# severe_onset_extrapolate_all: for studies that fall under the "default"
+# current strategy. Extrapolates the severe-onset day to X's onset day
+# wherever severe_X_ever == 1.
+severe_onset_extrapolate_all <- function(ever, pat) {
+  tibble::tibble(
+    study = pat$study, person = pat$person,
+    overall_day    = severe_onset_extrapolate(ever$any_severe_agvhd_ever, pat$agvhd_day),
+    overall_source = if_else(!is.na(ever$any_severe_agvhd_ever) &
+                               ever$any_severe_agvhd_ever == "1",
+                             "extrapolated", NA_character_),
+    gut_day        = severe_onset_extrapolate(ever$severe_gut_agvhd_ever, pat$gut_day),
+    gut_source     = if_else(!is.na(ever$severe_gut_agvhd_ever) &
+                               ever$severe_gut_agvhd_ever == "1",
+                             "extrapolated", NA_character_),
+    skin_day       = severe_onset_extrapolate(ever$severe_skin_agvhd_ever, pat$skin_day),
+    skin_source    = if_else(!is.na(ever$severe_skin_agvhd_ever) &
+                               ever$severe_skin_agvhd_ever == "1",
+                             "extrapolated", NA_character_),
+    liver_day      = severe_onset_extrapolate(ever$severe_liver_agvhd_ever, pat$liver_day),
+    liver_source   = if_else(!is.na(ever$severe_liver_agvhd_ever) &
+                               ever$severe_liver_agvhd_ever == "1",
+                             "extrapolated", NA_character_)
+  )
+}
+
+# --- per-study _current builders --------------------------------------------
+# `samples` is the sample view sliced to one study, with per-outcome onset
+# days, ever columns, severe-onset days and any sample_extras joined.
+
+compute_current_default <- function(samples) {
   n <- nrow(samples)
   mk_na <- function() rep(NA_character_, n)
   out <- list(
-    any_agvhd_current = mk_na(),       any_severe_agvhd_current = mk_na(),
-    any_gut_agvhd_current = mk_na(),   severe_gut_agvhd_current  = mk_na(),
-    any_skin_agvhd_current = mk_na(),  severe_skin_agvhd_current = mk_na(),
-    any_liver_agvhd_current = mk_na(), severe_liver_agvhd_current = mk_na()
+    any_agvhd_current       = any_current_core(samples$sample_source,
+                                               samples$sample_day_rel_transplant,
+                                               samples$any_agvhd_ever,
+                                               samples$agvhd_day_rel_transplant),
+    any_severe_agvhd_current= severe_current_core(samples$sample_source,
+                                                  samples$sample_day_rel_transplant,
+                                                  samples$any_severe_agvhd_ever,
+                                                  samples$sev_overall_day),
+    any_gut_agvhd_current   = any_current_core(samples$sample_source,
+                                               samples$sample_day_rel_transplant,
+                                               samples$any_gut_agvhd_ever,
+                                               samples$gut_gvhd_day_rel_transplant),
+    severe_gut_agvhd_current= severe_current_core(samples$sample_source,
+                                                  samples$sample_day_rel_transplant,
+                                                  samples$severe_gut_agvhd_ever,
+                                                  samples$sev_gut_day),
+    any_skin_agvhd_current  = any_current_core(samples$sample_source,
+                                               samples$sample_day_rel_transplant,
+                                               samples$any_skin_agvhd_ever,
+                                               samples$skin_gvhd_day_rel_transplant),
+    severe_skin_agvhd_current= severe_current_core(samples$sample_source,
+                                                   samples$sample_day_rel_transplant,
+                                                   samples$severe_skin_agvhd_ever,
+                                                   samples$sev_skin_day),
+    any_liver_agvhd_current = any_current_core(samples$sample_source,
+                                               samples$sample_day_rel_transplant,
+                                               samples$any_liver_agvhd_ever,
+                                               samples$liver_gvhd_day_rel_transplant),
+    severe_liver_agvhd_current= severe_current_core(samples$sample_source,
+                                                    samples$sample_day_rel_transplant,
+                                                    samples$severe_liver_agvhd_ever,
+                                                    samples$sev_liver_day)
   )
-  if (n == 0) return(tibble::as_tibble(out))
+  tibble::as_tibble(out)
+}
 
-  base_ok <- base_valid(samples$sample_source, samples$sample_day_rel_transplant)
+compute_current_artacho <- function(samples) {
+  # Dictionary override: paper statement codes every Artacho patient sample
+  # (pre- and post-transplant alike) as 0 for all eight _current outcomes.
+  n <- nrow(samples)
+  is_patient <- !is.na(samples$sample_source) & samples$sample_source == "patient"
+  v <- rep(NA_character_, n); v[is_patient] <- "0"
+  out <- replicate(length(OUTCOMES_CURRENT), v, simplify = FALSE)
+  names(out) <- OUTCOMES_CURRENT
+  tibble::as_tibble(out)
+}
 
-  if (strategy == "all_na") {
-    # Liu + Jarosch: no _current values computed.
-    return(tibble::as_tibble(out))
+compute_current_liu <- function(samples) {
+  # Dictionary override: every Liu sample is pre-conditioning (pre-transplant).
+  # Rule 4 codes recipient samples as 0; donors remain NA.
+  n <- nrow(samples)
+  is_patient <- !is.na(samples$sample_source) & samples$sample_source == "patient"
+  v <- rep(NA_character_, n); v[is_patient] <- "0"
+  out <- replicate(length(OUTCOMES_CURRENT), v, simplify = FALSE)
+  names(out) <- OUTCOMES_CURRENT
+  tibble::as_tibble(out)
+}
+
+compute_current_jarosch <- function(samples) {
+  # Dictionary override: DUMMY stool-to-run mapping -> all eight NA.
+  n <- nrow(samples)
+  out <- replicate(length(OUTCOMES_CURRENT), rep(NA_character_, n), simplify = FALSE)
+  names(out) <- OUTCOMES_CURRENT
+  tibble::as_tibble(out)
+}
+
+compute_current_orberg <- function(samples) {
+  # Dictionary: Orberg records GI only, so any_agvhd_current == any_gut_current.
+  # POST samples have day NA but were taken on or after day 35 (raw `Day`
+  # = "35+"): code 1 when the onset day is <= 35, NA when later or unknown.
+  n <- nrow(samples)
+  mk_na <- function() rep(NA_character_, n)
+
+  # Patient / onset / sample day.
+  is_patient <- !is.na(samples$sample_source) & samples$sample_source == "patient"
+  sday  <- samples$sample_day_rel_transplant
+  onset <- samples$agvhd_day_rel_transplant
+  ever_any <- samples$any_agvhd_ever   # mirrors any_gut_agvhd_ever here
+  sev_ever <- samples$any_severe_agvhd_ever
+
+  # Baseline (any_ and severe_) via the shared helpers.
+  any_v <- any_current_core(samples$sample_source, sday, ever_any, onset)
+  sev_v <- severe_current_core(samples$sample_source, sday, sev_ever,
+                               samples$sev_overall_day)
+
+  # POST-sample bound: raw Day == "35+", day NA, bounded >= 35.
+  post <- samples$orberg_post_35 %in% TRUE
+  post_patient <- is_patient & post
+  # Patient samples with onset day <= 35 are >= onset even with sample_day NA.
+  bounded_after <- post_patient & !is.na(onset) & onset <= 35 &
+                   !is.na(ever_any) & ever_any == "1"
+  any_v[bounded_after] <- "1"
+  bounded_after_sev <- post_patient & !is.na(samples$sev_overall_day) &
+                       samples$sev_overall_day <= 35 &
+                       !is.na(sev_ever) & sev_ever == "1"
+  sev_v[bounded_after_sev] <- "1"
+
+  tibble::as_tibble(list(
+    any_agvhd_current          = any_v,
+    any_severe_agvhd_current   = sev_v,
+    any_gut_agvhd_current      = any_v,
+    severe_gut_agvhd_current   = sev_v,
+    any_skin_agvhd_current     = mk_na(),
+    severe_skin_agvhd_current  = mk_na(),
+    any_liver_agvhd_current    = mk_na(),
+    severe_liver_agvhd_current = mk_na()
+  ))
+}
+
+compute_current_spindelboeck <- function(samples) {
+  # Dictionary: every patient sample is on or after GVHD onset (assertion).
+  # any_agvhd / any_gut = 1 for every patient sample (including NA days).
+  # Severity via dated-grade backfill on pre-FMT1 samples; skin/liver via the
+  # default rule with onset day for patients whose onset_organ matches.
+  n <- nrow(samples)
+  mk_na <- function() rep(NA_character_, n)
+  is_patient <- !is.na(samples$sample_source) & samples$sample_source == "patient"
+
+  # Assertion: no patient sample is definitely before GVHD onset.
+  sday  <- samples$sample_day_rel_transplant
+  tupp  <- samples$spind_time_upper
+  onset <- samples$agvhd_day_rel_transplant
+  definitely_before <- is_patient &
+    ((!is.na(sday) & !is.na(onset) & sday <  onset) |
+     (is.na(sday) & !is.na(tupp) & !is.na(onset) & tupp <= onset))
+  if (any(definitely_before, na.rm = TRUE)) {
+    bad <- samples[definitely_before,
+                   c("sample-id", "person",
+                     "sample_day_rel_transplant",
+                     "agvhd_day_rel_transplant",
+                     "spind_time_upper")]
+    stop("Spindelboeck assertion failed: samples before GVHD onset:\n",
+         paste(utils::capture.output(print(bad)), collapse = "\n"),
+         call. = FALSE)
   }
 
-  if (strategy == "artacho_zero") {
-    # Dictionary: every post-transplant Artacho patient sample -> 0; pre-transplant
-    # samples stay NA by rule 1. All eight columns receive the same value.
-    for (nm in names(out)) {
-      v <- rep(NA_character_, n)
-      v[base_ok] <- "0"
-      out[[nm]] <- v
-    }
-    return(tibble::as_tibble(out))
-  }
+  # any_agvhd / any_gut: 1 for every patient sample.
+  v_any <- rep(NA_character_, n)
+  v_any[is_patient] <- "1"
 
-  if (strategy == "onset_overall_only") {
-    # Dictionary: apply_onset_rule on `agvhd_day_rel_transplant`; organ _current NA.
-    out$any_agvhd_current <- apply_onset_rule(
-      base_ok, samples$any_agvhd_ever,
-      samples$sample_day_rel_transplant, samples$agvhd_day_rel_transplant
-    )
-    out$any_severe_agvhd_current <- severe_from_current(out$any_agvhd_current)
-    return(tibble::as_tibble(out))
-  }
+  # Severity using dated-grade backfill (via severe_current_core).
+  sev_overall <- severe_current_core(samples$sample_source, sday,
+                                     samples$any_severe_agvhd_ever,
+                                     samples$sev_overall_day,
+                                     sample_dated_grade = samples$spind_dated_overall)
+  sev_gut     <- severe_current_core(samples$sample_source, sday,
+                                     samples$severe_gut_agvhd_ever,
+                                     samples$sev_gut_day,
+                                     sample_dated_grade = samples$spind_dated_gut)
+  # For pre-FMT1 patient samples with the backfilled dated grade, sday is NA
+  # and the dated-grade override ensured "1"; post-FMT1 samples have a known
+  # sday >= severe-onset day (overall grade IV by first_fmt_day guarantees
+  # this). Any remaining NA here would signal a missing input.
 
-  if (strategy == "onset_arith") {
-    # Dictionary: apply_onset_rule per organ; severe inherits from current.
-    out$any_agvhd_current <- apply_onset_rule(
-      base_ok, samples$any_agvhd_ever,
-      samples$sample_day_rel_transplant, samples$agvhd_day_rel_transplant
-    )
-    out$any_severe_agvhd_current  <- severe_from_current(out$any_agvhd_current)
-    out$any_gut_agvhd_current <- apply_onset_rule(
-      base_ok, samples$any_gut_agvhd_ever,
-      samples$sample_day_rel_transplant, samples$gut_gvhd_day_rel_transplant
-    )
-    out$severe_gut_agvhd_current  <- severe_from_current(out$any_gut_agvhd_current)
-    out$any_skin_agvhd_current <- apply_onset_rule(
-      base_ok, samples$any_skin_agvhd_ever,
-      samples$sample_day_rel_transplant, samples$skin_gvhd_day_rel_transplant
-    )
-    out$severe_skin_agvhd_current <- severe_from_current(out$any_skin_agvhd_current)
-    out$any_liver_agvhd_current <- apply_onset_rule(
-      base_ok, samples$any_liver_agvhd_ever,
-      samples$sample_day_rel_transplant, samples$liver_gvhd_day_rel_transplant
-    )
-    out$severe_liver_agvhd_current <- severe_from_current(out$any_liver_agvhd_current)
-    return(tibble::as_tibble(out))
-  }
+  # Skin / liver any_: Spindelboeck "all patient samples after onset" override
+  # (decided by Sophie 2026-12-16). Every patient sample was taken at or after
+  # the first FMT, which was given for steroid-refractory GVHD after onset, so
+  # every patient sample is on or after onset -- including samples whose day
+  # is NA. This is the same override already used for any_agvhd_current and
+  # any_gut_agvhd_current and is needed so severe_<organ>_current (which does
+  # use the dated-onset LOCF backfill) nests inside any_<organ>_current on
+  # pre-FMT1 / NA-day rows of B/E/J (skin) and G/H (liver).
+  any_skin <- rep(NA_character_, n)
+  any_skin[is_patient & !is.na(samples$any_skin_agvhd_ever) &
+             samples$any_skin_agvhd_ever == "1"] <- "1"
+  any_skin[is_patient & !is.na(samples$any_skin_agvhd_ever) &
+             samples$any_skin_agvhd_ever == "0"] <- "0"
+  any_liver <- rep(NA_character_, n)
+  any_liver[is_patient & !is.na(samples$any_liver_agvhd_ever) &
+              samples$any_liver_agvhd_ever == "1"] <- "1"
+  any_liver[is_patient & !is.na(samples$any_liver_agvhd_ever) &
+              samples$any_liver_agvhd_ever == "0"] <- "0"
 
-  if (strategy == "orberg") {
-    # Dictionary: Orberg records GI only. any_agvhd_current == any_gut_agvhd_current.
-    # Rule 3 (ever=="0" -> 0) then rule 4 on raw `Current_GVHD_Grade`:
-    #   >0 -> 1; ==0 -> 0. Rule 4 outranks rule 5.
-    cur <- samples$orberg_current_grade
-    v_any <- rep(NA_character_, n)
-    r3 <- base_ok & !is.na(samples$any_gut_agvhd_ever) &
-          samples$any_gut_agvhd_ever == "0"
-    v_any[r3] <- "0"
-    direct <- base_ok & !r3 & !is.na(cur)
-    v_any[direct & cur >  0] <- "1"
-    v_any[direct & cur == 0] <- "0"
+  # Skin / liver severity: dated onset stage carries forward to every patient
+  # sample of a patient whose onset organ includes that organ (same LOCF
+  # logic as above). No first-FMT stage source exists in the raw data for
+  # skin/liver, so this is the only backfill source for severe_<organ>.
+  sev_skin  <- severe_current_core(samples$sample_source, sday,
+                                   samples$severe_skin_agvhd_ever,
+                                   samples$sev_skin_day,
+                                   sample_dated_grade = samples$spind_dated_skin)
+  sev_liver <- severe_current_core(samples$sample_source, sday,
+                                   samples$severe_liver_agvhd_ever,
+                                   samples$sev_liver_day,
+                                   sample_dated_grade = samples$spind_dated_liver)
 
-    # Severity: Current_GVHD_Grade 0 -> 0; active + pat_gut_stage==1 -> 0;
-    # active + pat_gut_stage==3 -> NA (severe pool). Within-patient
-    # Current_GVHD_Grade is constant across active samples, so it carries
-    # the patient's overall grade, not per-sample severity.
-    v_sev <- rep(NA_character_, n)
-    active <- base_ok & !is.na(cur) & cur >  0
-    inactive <- base_ok & !is.na(cur) & cur == 0
-    v_sev[inactive] <- "0"
-    v_sev[active & !is.na(samples$pat_gut_stage) & samples$pat_gut_stage == 1] <- "0"
-
-    out$any_agvhd_current        <- v_any
-    out$any_gut_agvhd_current    <- v_any
-    out$any_severe_agvhd_current <- v_sev
-    out$severe_gut_agvhd_current <- v_sev
-    return(tibble::as_tibble(out))
-  }
-
-  if (strategy == "spindelboeck") {
-    # Dictionary:
-    # any_agvhd_current / any_gut_agvhd_current:
-    #   With discharge day: known day <= discharge -> 1; known day > discharge -> NA;
-    #     NA day with Time "<N" and N <= discharge -> 1; else NA.
-    #   Without discharge day (C,D,E,F,I,J): every patient sample -> 1.
-    # severe (any/gut):
-    #   pre-FMT1 sample_title ("pre-treatment" or "pre-FMT1") -> 1.
-    #   Post-FMT1: non-responders (C,E,F,I,J) -> 1; responders (A,B,D,G,H) -> NA.
-    v_any <- rep(NA_character_, n)
-    no_discharge <- base_ok & is.na(samples$discharge_day)
-    v_any[no_discharge] <- "1"
-    with_discharge <- base_ok & !is.na(samples$discharge_day)
-    known_day <- with_discharge & !is.na(samples$sample_day_rel_transplant)
-    v_any[known_day &
-          samples$sample_day_rel_transplant <= samples$discharge_day] <- "1"
-    # Parse upper bound from the raw `Time` "<N" strings.
-    time_upper <- suppressWarnings(as.numeric(sub("^<", "", samples$spind_time)))
-    unknown_day <- with_discharge & is.na(samples$sample_day_rel_transplant)
-    v_any[unknown_day & !is.na(time_upper) & time_upper <= samples$discharge_day] <- "1"
-
-    v_sev <- rep(NA_character_, n)
-    pre_fmt1 <- base_ok & !is.na(samples$spind_sample_title) &
-                grepl("pre-treatment|pre-FMT1(?!\\d)", samples$spind_sample_title,
-                      perl = TRUE)
-    v_sev[pre_fmt1] <- "1"
-    post_fmt1_nonresp <- base_ok & !pre_fmt1 &
-                        !is.na(samples$clinical_response) &
-                        samples$clinical_response == "nonresponder"
-    v_sev[post_fmt1_nonresp] <- "1"
-
-    out$any_agvhd_current        <- v_any
-    out$any_gut_agvhd_current    <- v_any
-    out$any_severe_agvhd_current <- v_sev
-    out$severe_gut_agvhd_current <- v_sev
-    return(tibble::as_tibble(out))
-  }
-
-  stop("Unknown current_strategy: ", strategy, call. = FALSE)
+  tibble::as_tibble(list(
+    any_agvhd_current          = v_any,
+    any_severe_agvhd_current   = sev_overall,
+    any_gut_agvhd_current      = v_any,
+    severe_gut_agvhd_current   = sev_gut,
+    any_skin_agvhd_current     = any_skin,
+    severe_skin_agvhd_current  = sev_skin,
+    any_liver_agvhd_current    = any_liver,
+    severe_liver_agvhd_current = sev_liver
+  ))
 }
 
 # --- conflicts detector ------------------------------------------------------
-# Dictionary caveats explicitly call out contradictions we should surface:
+# Dictionary caveats explicitly surface:
 #   - organ stage >= 2 but overall `agvhd` == 0 (patient-level)
-#   - Orberg sample active (Current_GVHD_Grade > 0) BEFORE patient's onset day
-#     (rule 4 overrides rule 5; we flag the count for the caveat record).
-#   - Any inconsistency where ever == 0 but a direct sample-level signal says active.
-#   - Spindelboeck is coded 1 by inclusion, so no "agvhd 0 with stage" rows surface.
+#   - Orberg sample active (Current_GVHD_Grade > 0) BEFORE the patient's onset
+#     day (Current_GVHD_Grade is listed here rather than being used to date
+#     per-sample severity).
+#   - Spindelboeck sample proven before GVHD onset (should be empty; would
+#     have thrown in compute_current_spindelboeck first).
 
 detect_conflicts <- function(hm, raw, person_crosswalk) {
   bind_rows(
-    # Patient-level: organ stage >= 2 but overall agvhd == 0.
     patient_frame(hm) %>%
       filter(
         !is.na(agvhd), agvhd == 0,
@@ -714,7 +958,6 @@ detect_conflicts <- function(hm, raw, person_crosswalk) {
         detail = sprintf("agvhd=0 but gut=%s/skin=%s/liver=%s (stage)",
                          gut_stage, skin_stage, liver_stage)
       ),
-    # Sample-level (Orberg): Current_GVHD_Grade > 0 but sample_day < agvhd_day.
     hm %>%
       filter(study == "Orberg") %>%
       transmute(
@@ -744,9 +987,6 @@ detect_conflicts <- function(hm, raw, person_crosswalk) {
 
 # --- public builder ----------------------------------------------------------
 
-STUDIES <- c("Artacho", "DAmico", "Fujimoto", "Ingham", "Jarosch",
-             "Liu", "Orberg", "Spindelboeck", "Vallet")
-
 STUDY_INPUT_FUN <- list(
   Artacho      = gvhd_inputs_artacho,
   DAmico       = gvhd_inputs_damico,
@@ -759,8 +999,16 @@ STUDY_INPUT_FUN <- list(
   Vallet       = gvhd_inputs_vallet
 )
 
-build_gvhd_outcomes <- function(harmonized_meta, raw, person_crosswalk = NULL,
-                                paper_derived_path = default_paper_derived_path()) {
+STUDY_CURRENT_FUN <- list(
+  default            = compute_current_default,
+  artacho_zero       = compute_current_artacho,
+  liu_recipient_zero = compute_current_liu,
+  all_na             = compute_current_jarosch,
+  orberg             = compute_current_orberg,
+  spindelboeck       = compute_current_spindelboeck
+)
+
+build_gvhd_outcomes <- function(harmonized_meta, raw, person_crosswalk = NULL) {
   stopifnot(is.data.frame(harmonized_meta))
   needed_raw <- c("artacho", "damico", "fujimoto", "ingham", "liu",
                   "vallet", "jarosch", "orberg", "spindelboeck")
@@ -769,10 +1017,8 @@ build_gvhd_outcomes <- function(harmonized_meta, raw, person_crosswalk = NULL,
     stop("raw list is missing ", paste(missing_raw, collapse = ", "),
          call. = FALSE)
   }
-
   if (is.null(person_crosswalk)) {
-    xw_path <- file.path(dirname(default_paper_derived_path()), "..", "..",
-                         "person_crosswalk.tsv")
+    xw_path <- "~/Documents/ODSi/ODSiData/Merging/person_crosswalk.tsv"
     if (file.exists(xw_path)) {
       person_crosswalk <- read_tsv(xw_path, show_col_types = FALSE,
                                    name_repair = "minimal")
@@ -782,24 +1028,15 @@ build_gvhd_outcomes <- function(harmonized_meta, raw, person_crosswalk = NULL,
     }
   }
 
-  paper_derived <- read_paper_derived(paper_derived_path)
-
-  # Build per-study inputs and ever tibbles.
+  # Build per-study inputs.
   inputs <- map(STUDIES, function(s) STUDY_INPUT_FUN[[s]](
-    harmonized_meta, raw, person_crosswalk, paper_derived
+    harmonized_meta, raw, person_crosswalk
   )) %>% set_names(STUDIES)
 
   ever_all <- map_dfr(inputs, "ever")
+  sev_onset_all <- map_dfr(inputs, "severe_onset")
 
-  # Patient-level stage slim view for severity branches (Orberg uses it).
-  pat_slim <- patient_frame(harmonized_meta) %>%
-    transmute(study, person,
-              pat_agvhd_grade = agvhd_grade,
-              pat_gut_stage   = gut_stage,
-              pat_skin_stage  = skin_stage,
-              pat_liver_stage = liver_stage)
-
-  # Sample view, in the same row order as harmonized_meta.
+  # Sample view, in harmonized_meta row order.
   sample_view <- harmonized_meta %>%
     select(`sample-id`, study, person, sample_source,
            sample_day_rel_transplant,
@@ -809,50 +1046,74 @@ build_gvhd_outcomes <- function(harmonized_meta, raw, person_crosswalk = NULL,
                     agvhd_day_rel_transplant, gut_gvhd_day_rel_transplant,
                     skin_gvhd_day_rel_transplant, liver_gvhd_day_rel_transplant),
                   as_num)) %>%
-    left_join(ever_all,  by = c("study", "person")) %>%
-    left_join(pat_slim,  by = c("study", "person"))
+    left_join(ever_all, by = c("study", "person")) %>%
+    left_join(
+      sev_onset_all %>%
+        transmute(study, person,
+                  sev_overall_day = overall_day, sev_overall_source = overall_source,
+                  sev_gut_day = gut_day,         sev_gut_source     = gut_source,
+                  sev_skin_day = skin_day,       sev_skin_source    = skin_source,
+                  sev_liver_day = liver_day,     sev_liver_source   = liver_source),
+      by = c("study", "person")
+    )
 
-  # Join per-study sample_extras onto sample_view.
+  # Attach per-study sample_extras.
   for (s in STUDIES) {
     sx <- inputs[[s]]$sample_extras
     if (is.null(sx)) next
     sample_view <- sample_view %>% left_join(sx, by = "sample-id")
-    # Spindelboeck patient-level discharge / response come from an attribute.
-    pf <- attr(sx, "spind_patient_fields")
-    if (!is.null(pf)) {
-      sample_view <- sample_view %>% left_join(pf, by = "person")
-    }
   }
 
-  # Preserve harmonized_meta row order.
-  row_order <- harmonized_meta$`sample-id`
-  stopifnot(identical(sample_view$`sample-id`, row_order))
+  stopifnot(identical(sample_view$`sample-id`, harmonized_meta$`sample-id`))
 
   # Compute _current per study.
-  current_cols <- OUTCOMES_CURRENT
   current_all <- tibble::as_tibble(
-    setNames(replicate(length(current_cols), rep(NA_character_, nrow(sample_view)),
+    setNames(replicate(length(OUTCOMES_CURRENT),
+                       rep(NA_character_, nrow(sample_view)),
                        simplify = FALSE),
-             current_cols)
+             OUTCOMES_CURRENT)
   )
   for (s in STUDIES) {
     idx <- which(sample_view$study == s)
     if (length(idx) == 0) next
-    piece <- compute_current_for_study(sample_view[idx, , drop = FALSE],
-                                       inputs[[s]]$current_strategy)
-    for (nm in current_cols) current_all[[nm]][idx] <- piece[[nm]]
+    fun <- STUDY_CURRENT_FUN[[inputs[[s]]$current_strategy]]
+    if (is.null(fun)) stop("Unknown current_strategy: ",
+                           inputs[[s]]$current_strategy, call. = FALSE)
+    piece <- fun(sample_view[idx, , drop = FALSE])
+    for (nm in OUTCOMES_CURRENT) current_all[[nm]][idx] <- piece[[nm]]
   }
 
-  # Assemble the outcomes tibble in the same row order as harmonized_meta.
+  # Assemble the outcomes tibble in dictionary order.
   outcomes <- tibble::tibble(`sample-id` = harmonized_meta$`sample-id`)
   ever_by_sample <- sample_view %>% select(all_of(OUTCOMES_EVER))
   for (nm in OUTCOMES_EVER)    outcomes[[nm]] <- ever_by_sample[[nm]]
   for (nm in OUTCOMES_CURRENT) outcomes[[nm]] <- current_all[[nm]]
-
-  # Reorder to dictionary order.
   outcomes <- outcomes %>% select(`sample-id`, all_of(gvhd_outcome_cols))
+
+  # Munich truncation count: Munich patient samples with day < 21 in patients
+  # whose onset_day is exactly 21. Orberg's paper landmark-truncated Munich
+  # onset days < 21 to day 21, so samples between true onset and day 21 are
+  # coded 0 instead of 1.
+  orberg_cur_bysid <- raw$orberg %>%
+    transmute(`sample-id` = as.character(.data$`sample-id`),
+              orberg_center = as.character(.data$Center))
+  munich_truncation_count <- harmonized_meta %>%
+    filter(study == "Orberg") %>%
+    transmute(`sample-id`,
+              sample_day = as_num(sample_day_rel_transplant),
+              onset_day  = as_num(agvhd_day_rel_transplant)) %>%
+    left_join(orberg_cur_bysid, by = "sample-id") %>%
+    filter(!is.na(orberg_center), orberg_center == "MUC",
+           !is.na(sample_day), !is.na(onset_day),
+           onset_day == 21, sample_day < 21) %>%
+    nrow()
 
   conflicts <- detect_conflicts(harmonized_meta, raw, person_crosswalk)
 
-  list(outcomes = outcomes, conflicts = conflicts)
+  list(
+    outcomes                 = outcomes,
+    conflicts                = conflicts,
+    severe_onset_sources     = sev_onset_all,
+    munich_truncation_count  = munich_truncation_count
+  )
 }

@@ -3,24 +3,36 @@
 # Merging/Metadata/Harmonization/write_outcomes_dictionary.R
 #
 # Source of truth for the 16 planned acute-GVHD outcome columns:
-#   patient-level "ever":  any_agvhd_ever, any_severe_agvhd_ever,
-#                          any_gut_agvhd_ever, severe_gut_agvhd_ever,
-#                          any_skin_agvhd_ever, severe_skin_agvhd_ever,
-#                          any_liver_agvhd_ever, severe_liver_agvhd_ever
-#   sample-level "current": the same eight with _current.
+#   patient-level "ever":    any_agvhd_ever, any_severe_agvhd_ever,
+#                            any_gut_agvhd_ever, severe_gut_agvhd_ever,
+#                            any_skin_agvhd_ever, severe_skin_agvhd_ever,
+#                            any_liver_agvhd_ever, severe_liver_agvhd_ever
+#   sample-level "current":  the same eight with _current.
+#
+# Terminology
+# -----------
+# "transplant" and "pre-transplant" always refer to the allogeneic
+# hematopoietic stem cell / bone marrow transplant (allo-HSCT); day 0 of
+# sample_day_rel_transplant. They never refer to fecal microbiota
+# transplantation. In Spindelboeck, FMT samples (pre-FMT1, post-FMTn) are
+# post-transplant; the only Spindelboeck samples before day 0 are FMT donor
+# stools, which are donor rows.
+#
+# _current definition (redefined by Sophie 2026-12-16)
+# ----------------------------------------------------
+# _current means "on or after onset", carried forward from the onset day
+# (last observation carried forward). It does NOT mean the GVHD is still
+# active. The baseline analysis dataset will drop the _current columns later.
+#
+# The _current rules are implemented in build_gvhd_outcomes.R. This script
+# sources that module so the counts in the workbook and the counts the
+# notebook prints agree by construction.
 #
 # The rules live as tibbles inside this file. The xlsx at
 #   Merging/Metadata/Harmonization/outcomes_dictionary.xlsx
 # is regenerated from them with writexl::write_xlsx(); nobody edits the xlsx
 # by hand. openxlsx is never used (repo rule: it corrupts xlsx for openpyxl
 # and emits dangling drawing refs).
-#
-# This script does NOT build the outcomes_dictionary builder. It only
-# encodes the rules, counts what each rule would produce from the real
-# harmonized data, and writes the workbook. Earlier drafts marked
-# ambiguous rules with an "OPEN:" prefix and a proposed default; all
-# OPEN items were resolved by Sophie on 2026-12-16 (see the caveats
-# column in each sheet).
 
 suppressPackageStartupMessages({
   library(dplyr)
@@ -35,6 +47,7 @@ suppressPackageStartupMessages({
 
 REPO <- "/Users/sophiehuebler/Documents/ODSi/ODSiData"
 HARMONIZER <- file.path(REPO, "Merging/Metadata/Harmonization/harmonize_gvhd_metadata.R")
+BUILDER    <- file.path(REPO, "Merging/Metadata/Harmonization/build_gvhd_outcomes.R")
 OUT_XLSX   <- file.path(REPO, "Merging/Metadata/Harmonization/outcomes_dictionary.xlsx")
 LOCK       <- file.path(REPO, "Merging/Metadata/Harmonization/~$outcomes_dictionary.xlsx")
 
@@ -44,52 +57,50 @@ if (file.exists(LOCK)) {
 }
 
 # -----------------------------------------------------------------------------
-# 1. Load the harmonized metadata the same way Merging/Metadata/Merging_Metadata.qmd does.
+# 1. Load the harmonized metadata and build the outcomes the same way
+#    Merging/Metadata/Merging_Metadata.qmd does.
 # -----------------------------------------------------------------------------
 
 source(HARMONIZER, chdir = FALSE)
+source(BUILDER,    chdir = FALSE)
 
-artacho_raw      <- read_tsv(file.path(REPO, "Artacho2024/Metadata/artacho_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-damico_raw       <- read_tsv(file.path(REPO, "DAmico2019/Metadata/damico_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-fujimoto_raw     <- read_tsv(file.path(REPO, "Fujimoto2024/Metadata/fuji_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-ingham_raw       <- read_tsv(file.path(REPO, "Ingham2019/Metadata/ingham_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-liu_raw          <- read_tsv(file.path(REPO, "Liu2017/Metadata/liu_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-vallet_raw       <- read_tsv(file.path(REPO, "Vallet2023/Metadata/vallet_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-jarosch_raw      <- read_tsv(file.path(REPO, "Jarosch2023/Metadata/jarosch_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-orberg_raw       <- read_tsv(file.path(REPO, "OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
-spindelboeck_raw <- read_tsv(file.path(REPO, "Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv"),
-                             show_col_types = FALSE, name_repair = "minimal")
+raw <- list(
+  artacho      = read_tsv(file.path(REPO, "Artacho2024/Metadata/artacho_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  damico       = read_tsv(file.path(REPO, "DAmico2019/Metadata/damico_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  fujimoto     = read_tsv(file.path(REPO, "Fujimoto2024/Metadata/fuji_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  ingham       = read_tsv(file.path(REPO, "Ingham2019/Metadata/ingham_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  liu          = read_tsv(file.path(REPO, "Liu2017/Metadata/liu_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  vallet       = read_tsv(file.path(REPO, "Vallet2023/Metadata/vallet_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  jarosch      = read_tsv(file.path(REPO, "Jarosch2023/Metadata/jarosch_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  orberg       = read_tsv(file.path(REPO, "OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal"),
+  spindelboeck = read_tsv(file.path(REPO, "Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv"),
+                          show_col_types = FALSE, name_repair = "minimal")
+)
 
 result <- harmonize_all(
-  artacho_raw = artacho_raw, damico_raw = damico_raw,
-  fujimoto_raw = fujimoto_raw, ingham_raw = ingham_raw,
-  liu_raw = liu_raw, vallet_raw = vallet_raw,
-  jarosch_raw = jarosch_raw, orberg_raw = orberg_raw,
-  spindelboeck_raw = spindelboeck_raw
+  artacho_raw      = raw$artacho,
+  damico_raw       = raw$damico,
+  fujimoto_raw     = raw$fujimoto,
+  ingham_raw       = raw$ingham,
+  liu_raw          = raw$liu,
+  vallet_raw       = raw$vallet,
+  jarosch_raw      = raw$jarosch,
+  orberg_raw       = raw$orberg,
+  spindelboeck_raw = raw$spindelboeck
 )
 h <- result$metadata
+pc <- result$person_crosswalk
 
-# to_schema() coerces every column to character; coerce the ones we count on.
-num_cols <- intersect(c(
-  "agvhd", "agvhd_grade",
-  "gut_gvhd", "gut_gvhd_stage",
-  "skin_gvhd", "skin_gvhd_stage",
-  "liver_gvhd", "liver_gvhd_stage",
-  "sample_day_rel_transplant",
-  "agvhd_day_rel_transplant",
-  "gut_gvhd_day_rel_transplant",
-  "skin_gvhd_day_rel_transplant",
-  "liver_gvhd_day_rel_transplant"
-), names(h))
-for (col in num_cols) h[[col]] <- suppressWarnings(as.numeric(h[[col]]))
+built <- build_gvhd_outcomes(h, raw, pc)
+outcomes <- built$outcomes
 
 # -----------------------------------------------------------------------------
 # 2. Study order, outcome order.
@@ -97,537 +108,22 @@ for (col in num_cols) h[[col]] <- suppressWarnings(as.numeric(h[[col]]))
 
 STUDIES <- c("Artacho", "DAmico", "Fujimoto", "Ingham", "Jarosch",
              "Liu", "Orberg", "Spindelboeck", "Vallet")
-
-OUTCOMES_EVER <- c(
-  "any_agvhd_ever",        "any_severe_agvhd_ever",
-  "any_gut_agvhd_ever",    "severe_gut_agvhd_ever",
-  "any_skin_agvhd_ever",   "severe_skin_agvhd_ever",
-  "any_liver_agvhd_ever",  "severe_liver_agvhd_ever"
-)
-OUTCOMES_CURRENT <- sub("_ever$", "_current", OUTCOMES_EVER)
-OUTCOMES <- c(OUTCOMES_EVER, OUTCOMES_CURRENT)
+OUTCOMES_EVER    <- gvhd_outcome_cols[1:8]
+OUTCOMES_CURRENT <- gvhd_outcome_cols[9:16]
+OUTCOMES         <- gvhd_outcome_cols
 
 # -----------------------------------------------------------------------------
-# 3. Patient-level view (one row per study + person, patient rows only).
+# 3. Patient-level view (for _ever counts) and sample-level view (for _current).
 # -----------------------------------------------------------------------------
 
-pat <- h %>%
+h_joined <- h %>% left_join(outcomes, by = "sample-id")
+
+pat_rows <- h_joined %>%
   filter(sample_source == "patient", !is.na(person)) %>%
-  distinct(study, person, .keep_all = TRUE) %>%
-  select(study, person,
-         agvhd, agvhd_grade,
-         gut_gvhd, gut_gvhd_stage,
-         skin_gvhd, skin_gvhd_stage,
-         liver_gvhd, liver_gvhd_stage,
-         agvhd_day_rel_transplant,
-         gut_gvhd_day_rel_transplant,
-         skin_gvhd_day_rel_transplant,
-         liver_gvhd_day_rel_transplant)
-
-# For Spindelboeck skin/liver _ever, read onset organ / stage directly.
-spind_onset <- spindelboeck_raw %>%
-  filter(!is.na(Patient)) %>%
-  distinct(Patient, GVHD_Onset_Organ, GVHD_Onset_Grade) %>%
-  mutate(GVHD_Onset_Grade = suppressWarnings(as.numeric(GVHD_Onset_Grade)))
-
-# Map spindelboeck_raw's Patient column to the harmonized `person` label via
-# the person crosswalk returned by harmonize_all().
-spind_pat_map <- result$person_crosswalk %>%
-  filter(study == "Spindelboeck") %>%
-  select(person, original_person)
-spind_onset_byperson <- spind_onset %>%
-  left_join(spind_pat_map, by = c("Patient" = "original_person")) %>%
-  filter(!is.na(person))
-
-# For Jarosch _current (DUMMY mapping, provisional), the harmonizer carries no
-# per-sample active signal. We fall back to onset-day arithmetic and tag
-# provisional.
-
-# -----------------------------------------------------------------------------
-# 4. Helper to turn a logical vector into "1"/"0"/NA with NA preserved.
-# -----------------------------------------------------------------------------
-
-yn <- function(cond) {
-  out <- rep(NA_character_, length(cond))
-  out[!is.na(cond) & cond]  <- "1"
-  out[!is.na(cond) & !cond] <- "0"
-  out
-}
-
-count_vals <- function(v) {
-  list(
-    n_1  = sum(!is.na(v) & v == "1"),
-    n_0  = sum(!is.na(v) & v == "0"),
-    n_NA = sum(is.na(v))
-  )
-}
-
-# -----------------------------------------------------------------------------
-# 5. _ever computations.
-# -----------------------------------------------------------------------------
-
-# "severe overall" per the shared rule:
-#   1 if agvhd=1 AND (overall grade >= 2 OR any single organ stage >= 2)
-#   0 if agvhd=0, or (agvhd=1 AND every recorded value < 2 AND nothing missing
-#     that could make it >= 2 -- i.e. overall grade is known, which captures
-#     all organs for a Glucksberg-style grade; or all three organ stages known)
-#   NA otherwise
-severe_overall_vec <- function(ag, gr, gu, sk, lv, hg, hgu, hsk, hli) {
-  n <- length(ag)
-  out <- rep(NA_character_, n)
-  for (i in seq_len(n)) {
-    if (is.na(ag[i])) next
-    if (ag[i] == 0) { out[i] <- "0"; next }
-    vals <- c()
-    if (hg)  vals <- c(vals, gr[i])
-    if (hgu) vals <- c(vals, gu[i])
-    if (hsk) vals <- c(vals, sk[i])
-    if (hli) vals <- c(vals, lv[i])
-    if (any(!is.na(vals) & vals >= 2)) { out[i] <- "1"; next }
-    if (hg && !is.na(gr[i]) && gr[i] < 2) { out[i] <- "0"; next }
-    if (hgu && hsk && hli &&
-        !is.na(gu[i]) && !is.na(sk[i]) && !is.na(lv[i]) &&
-        gu[i] < 2 && sk[i] < 2 && lv[i] < 2) { out[i] <- "0"; next }
-  }
-  out
-}
-
-severe_organ <- function(any_flag, stage) {
-  case_when(
-    is.na(any_flag) ~ NA_character_,
-    any_flag == 0   ~ "0",
-    !is.na(stage) & stage >= 2 ~ "1",
-    !is.na(stage) & stage < 2  ~ "0",
-    TRUE ~ NA_character_
-  )
-}
-
-compute_ever_for_study <- function(study_name) {
-  ps <- pat %>% filter(study == study_name)
-  n <- nrow(ps)
-  out <- ps %>% select(study, person)
-
-  # any_agvhd_ever
-  out$any_agvhd_ever <- yn(ps$agvhd == 1)
-
-  # any_severe_agvhd_ever
-  if (study_name == "Spindelboeck") {
-    out$any_severe_agvhd_ever <- rep("1", n)
-  } else if (study_name == "Orberg") {
-    out$any_severe_agvhd_ever <- case_when(
-      is.na(ps$agvhd) ~ NA_character_,
-      ps$agvhd == 0 ~ "0",
-      !is.na(ps$gut_gvhd_stage) & ps$gut_gvhd_stage == 3 ~ "1",
-      !is.na(ps$gut_gvhd_stage) & ps$gut_gvhd_stage == 1 ~ "0",
-      TRUE ~ NA_character_
-    )
-  } else {
-    cfg <- switch(study_name,
-      Artacho  = list(hg = TRUE,  hgu = TRUE,  hsk = TRUE,  hli = TRUE),
-      DAmico   = list(hg = FALSE, hgu = TRUE,  hsk = TRUE,  hli = TRUE),
-      Fujimoto = list(hg = TRUE,  hgu = TRUE,  hsk = TRUE,  hli = TRUE),
-      Ingham   = list(hg = TRUE,  hgu = FALSE, hsk = FALSE, hli = FALSE),
-      Jarosch  = list(hg = TRUE,  hgu = TRUE,  hsk = FALSE, hli = FALSE),
-      Liu      = list(hg = TRUE,  hgu = FALSE, hsk = FALSE, hli = FALSE),
-      Vallet   = list(hg = TRUE,  hgu = FALSE, hsk = FALSE, hli = FALSE)
-    )
-    out$any_severe_agvhd_ever <- severe_overall_vec(
-      ps$agvhd, ps$agvhd_grade,
-      ps$gut_gvhd_stage, ps$skin_gvhd_stage, ps$liver_gvhd_stage,
-      cfg$hg, cfg$hgu, cfg$hsk, cfg$hli
-    )
-  }
-
-  # any_<organ>_ever
-  if (study_name %in% c("Ingham", "Vallet")) {
-    out$any_gut_agvhd_ever   <- rep(NA_character_, n)
-    out$any_skin_agvhd_ever  <- rep(NA_character_, n)
-    out$any_liver_agvhd_ever <- rep(NA_character_, n)
-  } else if (study_name == "Jarosch") {
-    out$any_gut_agvhd_ever   <- yn(ps$gut_gvhd == 1)
-    out$any_skin_agvhd_ever  <- rep(NA_character_, n)
-    out$any_liver_agvhd_ever <- rep(NA_character_, n)
-  } else if (study_name == "Orberg") {
-    out$any_gut_agvhd_ever   <- yn(ps$gut_gvhd == 1)
-    out$any_skin_agvhd_ever  <- rep(NA_character_, n)
-    out$any_liver_agvhd_ever <- rep(NA_character_, n)
-  } else if (study_name == "Spindelboeck") {
-    oo <- spind_onset_byperson$GVHD_Onset_Organ[
-      match(ps$person, spind_onset_byperson$person)
-    ]
-    out$any_gut_agvhd_ever   <- rep("1", n)
-    out$any_skin_agvhd_ever  <- ifelse(
-      !is.na(oo) & grepl("skin",  oo), "1", NA_character_
-    )
-    out$any_liver_agvhd_ever <- ifelse(
-      !is.na(oo) & grepl("liver", oo), "1", NA_character_
-    )
-  } else {
-    out$any_gut_agvhd_ever   <- yn(ps$gut_gvhd == 1)
-    out$any_skin_agvhd_ever  <- yn(ps$skin_gvhd == 1)
-    out$any_liver_agvhd_ever <- yn(ps$liver_gvhd == 1)
-  }
-
-  # severe_<organ>_ever
-  if (study_name %in% c("Ingham", "Vallet", "Liu")) {
-    # Overall-only (Ingham, Vallet); Liu's _stage is overall grade, not organ
-    out$severe_gut_agvhd_ever   <- rep(NA_character_, n)
-    out$severe_skin_agvhd_ever  <- rep(NA_character_, n)
-    out$severe_liver_agvhd_ever <- rep(NA_character_, n)
-  } else if (study_name == "Jarosch") {
-    out$severe_gut_agvhd_ever   <- severe_organ(ps$gut_gvhd, ps$gut_gvhd_stage)
-    out$severe_skin_agvhd_ever  <- rep(NA_character_, n)
-    out$severe_liver_agvhd_ever <- rep(NA_character_, n)
-  } else if (study_name == "Orberg") {
-    out$severe_gut_agvhd_ever <- case_when(
-      is.na(ps$gut_gvhd) ~ NA_character_,
-      ps$gut_gvhd == 0 ~ "0",
-      !is.na(ps$gut_gvhd_stage) & ps$gut_gvhd_stage == 3 ~ "1",
-      !is.na(ps$gut_gvhd_stage) & ps$gut_gvhd_stage == 1 ~ "0",
-      TRUE ~ NA_character_
-    )
-    out$severe_skin_agvhd_ever  <- rep(NA_character_, n)
-    out$severe_liver_agvhd_ever <- rep(NA_character_, n)
-  } else if (study_name == "Spindelboeck") {
-    oo <- spind_onset_byperson$GVHD_Onset_Organ[
-      match(ps$person, spind_onset_byperson$person)
-    ]
-    og <- spind_onset_byperson$GVHD_Onset_Grade[
-      match(ps$person, spind_onset_byperson$person)
-    ]
-    out$severe_gut_agvhd_ever <- rep("1", n)  # user: lower GI stage 2-4 at first FMT
-    out$severe_skin_agvhd_ever <- ifelse(
-      !is.na(oo) & grepl("skin", oo) & !is.na(og) & og >= 2, "1", NA_character_
-    )
-    out$severe_liver_agvhd_ever <- ifelse(
-      !is.na(oo) & grepl("liver", oo) & !is.na(og) & og >= 2, "1", NA_character_
-    )
-  } else {
-    out$severe_gut_agvhd_ever   <- severe_organ(ps$gut_gvhd,   ps$gut_gvhd_stage)
-    out$severe_skin_agvhd_ever  <- severe_organ(ps$skin_gvhd,  ps$skin_gvhd_stage)
-    out$severe_liver_agvhd_ever <- severe_organ(ps$liver_gvhd, ps$liver_gvhd_stage)
-  }
-
-  out
-}
-
-ever_vals <- map_dfr(STUDIES, compute_ever_for_study)
-
-# -----------------------------------------------------------------------------
-# 6. _current computations, applying rules 1-6 in order.
-# -----------------------------------------------------------------------------
-
-# Base mask for every _current outcome:
-#   Rule 1 and 2: donor/control rows, or sample_day missing / < 0 -> NA.
-# Then per outcome, per study, apply rules 3-6.
-# We compute at the sample level, then count.
-
-samples <- h %>%
-  select(`sample-id`, study, person, sample_source,
-         sample_day_rel_transplant,
-         agvhd_day_rel_transplant,
-         gut_gvhd_day_rel_transplant,
-         skin_gvhd_day_rel_transplant,
-         liver_gvhd_day_rel_transplant)
-
-# Join ever vals (per patient) to samples
-samples2 <- samples %>%
-  left_join(ever_vals, by = c("study", "person"))
-
-# Patient-level severity (overall grade + organ stages), joined to samples
-pat_slim <- pat %>%
-  select(study, person,
-         pat_agvhd_grade   = agvhd_grade,
-         pat_gut_stage     = gut_gvhd_stage,
-         pat_skin_stage    = skin_gvhd_stage,
-         pat_liver_stage   = liver_gvhd_stage)
-samples2 <- samples2 %>% left_join(pat_slim, by = c("study", "person"))
-
-# Base NA mask per rule 1+2
-base_valid <- function(ss) {
-  !is.na(ss$sample_source) &
-    ss$sample_source == "patient" &
-    !is.na(ss$sample_day_rel_transplant) &
-    ss$sample_day_rel_transplant >= 0
-}
-
-# Orberg sample-level Current_GVHD_Grade: join via "sample-id"
-# orberg_cur was keyed on Patient (source_id); we actually want it sample-level.
-# Rebuild from the raw TSV joining on sample-id.
-orberg_raw2 <- orberg_raw
-# ensure_sample_id() may have run inside harmonize_all; the raw tibble we read
-# is the same TSV so it already has "sample-id" as a column.
-if (!"sample-id" %in% names(orberg_raw2)) {
-  orberg_raw2 <- orberg_raw2 %>% rename(`sample-id` = Run_ID)  # best-effort
-}
-orberg_cur_bysid <- orberg_raw2 %>%
-  transmute(
-    `sample-id` = as.character(`sample-id`),
-    Current_GVHD_Grade = suppressWarnings(as.numeric(Current_GVHD_Grade))
-  )
-samples2 <- samples2 %>%
-  left_join(orberg_cur_bysid, by = "sample-id")
-
-# For Spindelboeck, read fmt_cycle, sample_title and raw Time (sample-level) from the raw TSV.
-spind_fmt_bysid <- spindelboeck_raw %>%
-  transmute(
-    `sample-id`    = as.character(`sample-id`),
-    fmt_cycle      = if ("fmt_cycle"    %in% names(.)) as.character(fmt_cycle)    else NA_character_,
-    sample_title   = if ("sample_title" %in% names(.)) as.character(sample_title) else NA_character_,
-    Time           = if ("Time"         %in% names(.)) as.character(Time)         else NA_character_
-  )
-samples2 <- samples2 %>% left_join(spind_fmt_bysid, by = "sample-id")
-
-# Spindelboeck clinical response and hospital-discharge days (Supp. Table 1).
-# Decided by Sophie 2026-12-16.
-#   discharge_day: "Clinical response" column "discharged without GvHD symptoms"
-#                  at post-transplant day listed (A +119, B +95, G +215, H +564).
-#                  C, D, E, F, I, J never had such a discharge day.
-#   severe_post_fmt1: for severity _current; "1" for non-responders (clinical
-#                     response NC or n/a: C, E, F, I, J). NA for responders
-#                     (CR or PR: A, B, D, G, H), whose severity after FMT is
-#                     not recorded.
-spind_clinical <- tibble::tribble(
-  ~original_person, ~discharge_day,  ~severe_post_fmt1,
-  "A",              119,             NA_character_,
-  "B",              95,              NA_character_,
-  "D",              NA_real_,        NA_character_,
-  "G",              215,             NA_character_,
-  "H",              564,             NA_character_,
-  "C",              NA_real_,        "1",
-  "E",              NA_real_,        "1",
-  "F",              NA_real_,        "1",
-  "I",              NA_real_,        "1",
-  "J",              NA_real_,        "1"
-)
-spind_clinical_byperson <- spind_clinical %>%
-  left_join(spind_pat_map, by = c("original_person" = "original_person")) %>%
-  filter(!is.na(person)) %>%
-  select(person, discharge_day, severe_post_fmt1)
-samples2 <- samples2 %>%
-  left_join(spind_clinical_byperson, by = "person")
-
-# ---- Rule logic for any_<outcome>_current given an onset_day column ----
-apply_onset_rule <- function(base_ok, ever_val, sample_day, onset_day) {
-  n <- length(sample_day)
-  v <- rep(NA_character_, n)
-  v[!base_ok] <- NA_character_  # rules 1,2
-  # Rule 3: ever == 0 among base_ok -> 0
-  r3 <- base_ok & !is.na(ever_val) & ever_val == "0"
-  v[r3] <- "0"
-  # Rule 5: ever == 1 or NA AND onset_day known
-  # Before onset -> 0, on/after -> NA (no resolution)
-  need <- base_ok & !r3 & !is.na(onset_day)
-  before <- need & !is.na(sample_day) & sample_day < onset_day
-  v[before] <- "0"
-  # on/after or ever NA stays NA
-  v
-}
-
-samples2$any_agvhd_current <- NA_character_
-samples2$any_severe_agvhd_current <- NA_character_
-samples2$any_gut_agvhd_current <- NA_character_
-samples2$severe_gut_agvhd_current <- NA_character_
-samples2$any_skin_agvhd_current <- NA_character_
-samples2$severe_skin_agvhd_current <- NA_character_
-samples2$any_liver_agvhd_current <- NA_character_
-samples2$severe_liver_agvhd_current <- NA_character_
-
-# Diagnostic counts collected during the per-study loop, printed after.
-orberg_sev_counts <- list()
-orberg_active_before_onset <- NA_integer_
-
-for (study_name in STUDIES) {
-  idx <- which(samples2$study == study_name)
-  if (length(idx) == 0) next
-  ss <- samples2[idx, ]
-  base_ok <- base_valid(ss)
-
-  if (study_name == "Artacho") {
-    # Decided by Sophie 2026-12-16. Paper states every Artacho sample was
-    # collected before aGVHD developed (Rowlings/IBMTR grading applied to
-    # the course, not the sampled days), so every post-transplant patient
-    # sample is a documented negative (0) for every _current outcome.
-    # Pre-transplant samples fail base_ok and stay NA by rule 1.
-    for (oc in OUTCOMES_CURRENT) {
-      v <- rep(NA_character_, nrow(ss))
-      v[base_ok] <- "0"
-      samples2[[oc]][idx] <- v
-    }
-  }
-
-  else if (study_name == "Liu") {
-    # Decided by Sophie 2026-12-16. Every Liu sample is pre-conditioning
-    # (sample_day_rel_transplant NA by the harmonizer's study-wide override),
-    # so base_ok is FALSE for every row and every _current outcome stays NA
-    # by rule 1. Columns are already initialized to NA.
-  }
-
-  else if (study_name == "Jarosch") {
-    # Decided by Sophie 2026-12-16. All eight _current outcomes are NA until
-    # the authors' stool-to-run mapping replaces jarosch_stool_to_run_DUMMY.tsv.
-    # Do NOT compute provisional values from the DUMMY mapping. Columns are
-    # already initialized to NA; no computation.
-  }
-
-  else if (study_name == "Orberg") {
-    cur <- ss$Current_GVHD_Grade
-    # any_agvhd_current == any_gut_agvhd_current (GI only).
-    v_any <- rep(NA_character_, nrow(ss))
-    v_any[!base_ok] <- NA_character_
-    # Rule 3: ever==0 -> 0.
-    r3 <- base_ok & !is.na(ss$any_gut_agvhd_ever) & ss$any_gut_agvhd_ever == "0"
-    v_any[r3] <- "0"
-    # Rule 4: direct sample-level status (Current_GVHD_Grade). Rule 4 outranks
-    # rule 5: a sample coded active before the patient's onset day keeps the
-    # direct status.
-    direct <- base_ok & !r3 & !is.na(cur)
-    v_any[direct & cur >  0] <- "1"
-    v_any[direct & cur == 0] <- "0"
-
-    # Count of samples coded active BEFORE the patient's onset day (for caveats).
-    orberg_active_before_onset <- sum(
-      direct & cur > 0 &
-        !is.na(ss$sample_day_rel_transplant) &
-        !is.na(ss$agvhd_day_rel_transplant) &
-        ss$sample_day_rel_transplant < ss$agvhd_day_rel_transplant
-    )
-
-    # Severity current (decided 2026-12-16):
-    #   Current_GVHD_Grade 0 -> 0 (inactive at sample day);
-    #   active (1 or 2) AND patient's pat_gut_stage == 1 -> 0 (grade-1 patient,
-    #     always nonsevere);
-    #   active AND pat_gut_stage == 3 (pooled grades 2-4) -> NA (severe pool,
-    #     severity on sample day unknown).
-    # Reason: within each patient Current_GVHD_Grade is constant across active
-    # samples (Regensburg codes 1 only in grade-1 patients and 2 only in the
-    # severe pool; Munich codes 0/2 only), so it carries the patient's overall
-    # grade or an active flag, NOT severity on the sample day.
-    v_sev <- rep(NA_character_, nrow(ss))
-    active_sample   <- base_ok & !is.na(cur) & cur >  0
-    inactive_sample <- base_ok & !is.na(cur) & cur == 0
-    v_sev[inactive_sample] <- "0"
-    v_sev[active_sample & !is.na(ss$pat_gut_stage) & ss$pat_gut_stage == 1] <- "0"
-    # active & pat_gut_stage == 3 stays NA.
-
-    orberg_sev_counts <- list(
-      # Strict counts: respect rule 1 (donor/pre-transplant) and rule 2 (NA day).
-      inactive_0           = sum(inactive_sample),
-      active_grade1_0      = sum(active_sample & !is.na(ss$pat_gut_stage) & ss$pat_gut_stage == 1),
-      active_severe_NA     = sum(active_sample & !is.na(ss$pat_gut_stage) & ss$pat_gut_stage == 3),
-      # Direct-rule counts: apply Current_GVHD_Grade rule to every Orberg row,
-      # ignoring rule 1/2. These match the user's expected 197 / 38 / 34.
-      direct_inactive_0    = sum(!is.na(cur) & cur == 0),
-      direct_active_grade1 = sum(!is.na(cur) & cur > 0 & !is.na(ss$pat_gut_stage) & ss$pat_gut_stage == 1),
-      direct_active_severe = sum(!is.na(cur) & cur > 0 & !is.na(ss$pat_gut_stage) & ss$pat_gut_stage == 3)
-    )
-
-    samples2$any_agvhd_current[idx]        <- v_any
-    samples2$any_gut_agvhd_current[idx]    <- v_any
-    samples2$any_severe_agvhd_current[idx] <- v_sev
-    samples2$severe_gut_agvhd_current[idx] <- v_sev
-    # Skin / liver: Orberg does not record -> all NA. Already initialized.
-  }
-
-  else if (study_name == "Spindelboeck") {
-    # Decided by Sophie 2026-12-16.
-    # any_agvhd_current / any_gut_agvhd_current:
-    #   Responders with a hospital-discharge day (A +119, B +95, G +215, H +564,
-    #   Supp. Table 1): samples on or before the discharge day are 1; samples
-    #   after are NA. Patients without a discharge day (C, D, E, F, I, J) are 1
-    #   for every patient sample. Where sample day is NA, use Time "<N" upper
-    #   bound; if N <= discharge day, 1; otherwise NA.
-    # any_severe_agvhd_current / severe_gut_agvhd_current:
-    #   Pre-FMT1 sample (sample_title "pre-treatment" or "pre-FMT1") = 1
-    #   (overall grade IV and lower GI stage 2-4 recorded at first FMT; B's
-    #   lower GI stage 2 counts as severe under 2+).
-    #   Post-FMT1 samples: 1 for non-responders (clinical response NC or n/a:
-    #   C, E, F, I, J); NA for responders (CR or PR: A, B, D, G, H), whose
-    #   severity after FMT is not recorded.
-    time_upper <- suppressWarnings(as.numeric(sub("^<", "", ss$Time)))
-
-    v_any <- rep(NA_character_, nrow(ss))
-    # Patients without a discharge day -> every base_ok sample 1.
-    no_discharge <- base_ok & is.na(ss$discharge_day)
-    v_any[no_discharge] <- "1"
-    # Responders with discharge day: use day vs discharge day.
-    with_discharge <- base_ok & !is.na(ss$discharge_day)
-    known_day <- with_discharge & !is.na(ss$sample_day_rel_transplant)
-    v_any[known_day & ss$sample_day_rel_transplant <= ss$discharge_day] <- "1"
-    # known_day & sample_day > discharge -> NA (default).
-    unknown_day <- with_discharge & is.na(ss$sample_day_rel_transplant)
-    v_any[unknown_day & !is.na(time_upper) & time_upper <= ss$discharge_day] <- "1"
-    # else NA.
-
-    v_sev <- rep(NA_character_, nrow(ss))
-    pre_fmt1 <- base_ok & !is.na(ss$sample_title) &
-                grepl("pre-treatment|pre-FMT1(?!\\d)", ss$sample_title, perl = TRUE)
-    v_sev[pre_fmt1] <- "1"
-    post_fmt1 <- base_ok & !pre_fmt1
-    v_sev[post_fmt1 & !is.na(ss$severe_post_fmt1) & ss$severe_post_fmt1 == "1"] <- "1"
-    # Responders post-FMT1 stay NA.
-
-    samples2$any_agvhd_current[idx]        <- v_any
-    samples2$any_gut_agvhd_current[idx]    <- v_any
-    samples2$any_severe_agvhd_current[idx] <- v_sev
-    samples2$severe_gut_agvhd_current[idx] <- v_sev
-    # Skin / liver current: no per-sample status, no resolution -> NA.
-  }
-
-  else {
-    # DAmico, Fujimoto, Ingham, Vallet:
-    # onset-day arithmetic, no sample-level status, no resolution date.
-    samples2$any_agvhd_current[idx] <- apply_onset_rule(
-      base_ok, ss$any_agvhd_ever, ss$sample_day_rel_transplant, ss$agvhd_day_rel_transplant
-    )
-    sev_any <- rep(NA_character_, nrow(ss))
-    sev_any[!is.na(ss$any_severe_agvhd_ever) & ss$any_severe_agvhd_ever == "0" & base_ok] <- "0"
-    samples2$any_severe_agvhd_current[idx] <- sev_any
-
-    if (study_name %in% c("DAmico", "Fujimoto")) {
-      samples2$any_gut_agvhd_current[idx] <- apply_onset_rule(
-        base_ok, ss$any_gut_agvhd_ever, ss$sample_day_rel_transplant, ss$gut_gvhd_day_rel_transplant
-      )
-      samples2$any_skin_agvhd_current[idx] <- apply_onset_rule(
-        base_ok, ss$any_skin_agvhd_ever, ss$sample_day_rel_transplant, ss$skin_gvhd_day_rel_transplant
-      )
-      samples2$any_liver_agvhd_current[idx] <- apply_onset_rule(
-        base_ok, ss$any_liver_agvhd_ever, ss$sample_day_rel_transplant, ss$liver_gvhd_day_rel_transplant
-      )
-      sev_gut <- rep(NA_character_, nrow(ss))
-      sev_gut[!is.na(ss$severe_gut_agvhd_ever) & ss$severe_gut_agvhd_ever == "0" & base_ok] <- "0"
-      samples2$severe_gut_agvhd_current[idx] <- sev_gut
-      sev_skin <- rep(NA_character_, nrow(ss))
-      sev_skin[!is.na(ss$severe_skin_agvhd_ever) & ss$severe_skin_agvhd_ever == "0" & base_ok] <- "0"
-      samples2$severe_skin_agvhd_current[idx] <- sev_skin
-      sev_liver <- rep(NA_character_, nrow(ss))
-      sev_liver[!is.na(ss$severe_liver_agvhd_ever) & ss$severe_liver_agvhd_ever == "0" & base_ok] <- "0"
-      samples2$severe_liver_agvhd_current[idx] <- sev_liver
-    }
-    # Ingham, Vallet: organ NA stays NA.
-  }
-}
-
-cat("\n=== Orberg severe-current observed counts ===\n")
-cat("Direct application of the rule to every Orberg row (ignores rule 1/2);\n")
-cat("matches the user's expected 197 / 38 / 34:\n")
-cat("  inactive (Current_GVHD_Grade == 0): ", orberg_sev_counts$direct_inactive_0,    " (expected 197)\n", sep = "")
-cat("  active in grade-1 patient:           ", orberg_sev_counts$direct_active_grade1, " (expected 38)\n",  sep = "")
-cat("  active in severe pool:               ", orberg_sev_counts$direct_active_severe, " (expected 34)\n",  sep = "")
-cat("Strict counts after rules 1 and 2 (donor/control/pre-transplant/NA-day -> NA),\n")
-cat("which are what the sheet records:\n")
-cat("  inactive -> 0:                       ", orberg_sev_counts$inactive_0,         "\n", sep = "")
-cat("  active in grade-1 patient -> 0:      ", orberg_sev_counts$active_grade1_0,    "\n", sep = "")
-cat("  active in severe pool -> NA:         ", orberg_sev_counts$active_severe_NA,   "\n", sep = "")
-cat("  Orberg samples coded active before patient's onset day (rule 4 > rule 5): ",
-    orberg_active_before_onset, "\n", sep = "")
-
-# -----------------------------------------------------------------------------
-# 7. Counts per (outcome, study).
-# -----------------------------------------------------------------------------
+  distinct(study, person, .keep_all = TRUE)
 
 count_ever <- function(outcome) {
-  ever_vals %>%
+  pat_rows %>%
     group_by(study) %>%
     summarise(
       n_1  = sum(!is.na(.data[[outcome]]) & .data[[outcome]] == "1"),
@@ -636,9 +132,8 @@ count_ever <- function(outcome) {
       .groups = "drop"
     )
 }
-
 count_current <- function(outcome) {
-  samples2 %>%
+  h_joined %>%
     group_by(study) %>%
     summarise(
       n_1  = sum(!is.na(.data[[outcome]]) & .data[[outcome]] == "1"),
@@ -647,16 +142,14 @@ count_current <- function(outcome) {
       .groups = "drop"
     )
 }
-
 counts <- list()
 for (oc in OUTCOMES_EVER)    counts[[oc]] <- count_ever(oc)
 for (oc in OUTCOMES_CURRENT) counts[[oc]] <- count_current(oc)
 
 # -----------------------------------------------------------------------------
-# 8. Rules table. One row per (outcome, study). Strings are the source of truth.
+# 4. Rules table. One row per (outcome, study). Strings are the source of truth.
 # -----------------------------------------------------------------------------
 
-# Shared definitions for ALL rows per outcome.
 all_defs <- list(
   any_agvhd_ever         = "1 if the patient ever had acute GVHD by the study's ascertainment window; 0 if documented absent; NA if unknown. Patient-level; every sample of a patient carries the same value.",
   any_severe_agvhd_ever  = "1 if the overall aGVHD grade was ever II or higher OR any single organ stage was ever 2 or higher. 0 only when aGVHD is documented absent OR every recorded grade and organ stage is below 2 AND nothing missing could be >=2. Otherwise NA.",
@@ -666,20 +159,17 @@ all_defs <- list(
   severe_skin_agvhd_ever = "1 if the patient's skin stage was ever 2 or higher; 0 if skin aGVHD documented absent OR skin stage recorded <2 and complete; NA otherwise.",
   any_liver_agvhd_ever   = "1 if the patient ever had liver aGVHD; 0 if documented absent; NA if unknown.",
   severe_liver_agvhd_ever= "1 if the patient's liver stage was ever 2 or higher; 0 if liver aGVHD documented absent OR liver stage recorded <2 and complete; NA otherwise.",
-  any_agvhd_current      = "1 if aGVHD is active on the day the sample was collected; 0 if before onset or patient never had aGVHD; NA if unknown (donor/control, pre-transplant day<0, missing day, or no evidence of ongoing episode).",
-  any_severe_agvhd_current = "1 if a grade or stage measured at or bracketing the sample day is 2 or higher; 0 if current is 0, or current is 1 and the patient's maximum ever grade/stage is below 2; NA otherwise.",
-  any_gut_agvhd_current  = "1 if gut aGVHD is active on the sample day; same rule structure as any_agvhd_current but keyed on the gut outcome.",
-  severe_gut_agvhd_current = "1 if a gut stage measured at/bracketing the sample day is 2 or higher; 0 if gut-current is 0, or gut-current is 1 and max ever gut stage is <2; NA otherwise.",
-  any_skin_agvhd_current = "1 if skin aGVHD is active on the sample day; parallel rule to any_agvhd_current.",
-  severe_skin_agvhd_current = "1 if skin stage at/bracketing sample day is >=2; 0 if skin-current is 0 or max ever skin stage is <2; NA otherwise.",
-  any_liver_agvhd_current= "1 if liver aGVHD is active on the sample day; parallel rule to any_agvhd_current.",
-  severe_liver_agvhd_current = "1 if liver stage at/bracketing sample day is >=2; 0 if liver-current is 0 or max ever liver stage is <2; NA otherwise."
+  # Redefined by Sophie 2026-12-16: current = on/after onset (LOCF).
+  any_agvhd_current      = "On-or-after-onset flag for aGVHD, carried forward from the onset day (last observation carried forward). NOT 'still active'. 1 when the sample day is on/after the patient's aGVHD onset day; 0 when before onset (including pre-transplant samples, which are before onset by definition); 0 when any_agvhd_ever is 0; NA for donor/control rows and when any_agvhd_ever is 1 but onset day or sample day is unknown.",
+  any_severe_agvhd_current = "On-or-after-severe-onset flag, LOCF. The patient's severe-onset day is the earliest dated day on which the overall grade is 2 or higher if the source gives a dated grade, otherwise extrapolated to the aGVHD onset day when any_severe_agvhd_ever is 1. 1 on/after that day; 0 before; 0 when severe_ever is 0; NA when severe_ever is NA or either day is unknown; 0 when a dated grade below 2 is documented on that sample after onset but before severe-onset.",
+  any_gut_agvhd_current  = "On-or-after-gut-onset flag, LOCF. Same rule structure as any_agvhd_current, keyed on the gut outcome and the gut onset day.",
+  severe_gut_agvhd_current = "On-or-after-gut-severe-onset flag, LOCF. Same structure as any_severe_agvhd_current, keyed on the gut stage.",
+  any_skin_agvhd_current = "On-or-after-skin-onset flag, LOCF. Parallel to any_agvhd_current.",
+  severe_skin_agvhd_current = "On-or-after-skin-severe-onset flag, LOCF. Parallel to any_severe_agvhd_current.",
+  any_liver_agvhd_current= "On-or-after-liver-onset flag, LOCF. Parallel to any_agvhd_current.",
+  severe_liver_agvhd_current = "On-or-after-liver-severe-onset flag, LOCF. Parallel to any_severe_agvhd_current."
 )
 
-# Study-level rule rows for each outcome. One row per (outcome, study).
-# Columns: study, availability, source_type, source_detail, rule, coding_of_0, caveats
-
-# Helper to build a row
 R <- function(study, availability, source_type, source_detail, rule,
               coding_of_0, caveats) {
   tibble(
@@ -695,7 +185,10 @@ R <- function(study, availability, source_type, source_detail, rule,
 
 rules <- list()
 
-# any_agvhd_ever -----------------------------------------------------------
+# -----------------------------------------------------------------------------
+# 4a. _ever rules (unchanged).
+# -----------------------------------------------------------------------------
+
 rules$any_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$any_agvhd_ever,
@@ -730,7 +223,6 @@ rules$any_agvhd_ever <- bind_rows(
     "Source code 2 (died before aGVHD) collapses to 0 per audit; 20 patients are NA for severity but 0 for agvhd here.")
 )
 
-# any_severe_agvhd_ever ----------------------------------------------------
 rules$any_severe_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$any_severe_agvhd_ever,
@@ -783,7 +275,6 @@ rules$any_severe_agvhd_ever <- bind_rows(
     "Max observed grade is III; grade IV is absent in the TSV. 1 aGVHD patient has grade=NA (severe NA)."),
 )
 
-# any_gut_agvhd_ever -------------------------------------------------------
 rules$any_gut_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$any_gut_agvhd_ever,
@@ -836,7 +327,6 @@ rules$any_gut_agvhd_ever <- bind_rows(
     "Vallet records only overall grade.")
 )
 
-# severe_gut_agvhd_ever ----------------------------------------------------
 rules$severe_gut_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$severe_gut_agvhd_ever,
@@ -889,7 +379,6 @@ rules$severe_gut_agvhd_ever <- bind_rows(
     "Vallet organ breakdown not recorded.")
 )
 
-# any_skin_agvhd_ever ------------------------------------------------------
 rules$any_skin_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$any_skin_agvhd_ever,
@@ -942,7 +431,6 @@ rules$any_skin_agvhd_ever <- bind_rows(
     "Vallet organ breakdown not recorded.")
 )
 
-# severe_skin_agvhd_ever ---------------------------------------------------
 rules$severe_skin_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$severe_skin_agvhd_ever,
@@ -995,7 +483,6 @@ rules$severe_skin_agvhd_ever <- bind_rows(
     "Vallet organ breakdown not recorded.")
 )
 
-# any_liver_agvhd_ever -----------------------------------------------------
 rules$any_liver_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$any_liver_agvhd_ever,
@@ -1048,7 +535,6 @@ rules$any_liver_agvhd_ever <- bind_rows(
     "Vallet organ breakdown not recorded.")
 )
 
-# severe_liver_agvhd_ever --------------------------------------------------
 rules$severe_liver_agvhd_ever <- bind_rows(
   R("ALL", "", "", "",
     all_defs$severe_liver_agvhd_ever,
@@ -1101,428 +587,454 @@ rules$severe_liver_agvhd_ever <- bind_rows(
     "Vallet organ breakdown not recorded.")
 )
 
-# any_agvhd_current --------------------------------------------------------
-# Shared rule 1-6 applied in each row.
+# -----------------------------------------------------------------------------
+# 4b. _current rules (rewritten per the 2026-12-16 redefinition).
+# -----------------------------------------------------------------------------
+
+STUDY_CURRENT_CAVEAT <- "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF)."
+
+# Per-organ helpers to keep the strings short. The dictionary note on
+# DAmico/Fujimoto/Liu shared onset is applied per organ sheet where it
+# actually affects the counts.
+ALL_ANY_CURRENT <- paste(
+  "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF).",
+  "Per sample, in order: (1) donor/control -> NA; (2) any_X_ever == 0 -> 0;",
+  "(3) any_X_ever is NA -> NA; (4) sample before the onset day -> 0 (this",
+  "includes pre-transplant samples, which are before onset by definition);",
+  "(5) sample on or after the onset day -> 1; (6) any_X_ever == 1 but the",
+  "onset day or the sample day is unknown with no bound -> NA. 'transplant'",
+  "means allo-HSCT (day 0); FMT samples are post-transplant."
+)
+ALL_SEVERE_CURRENT <- paste(
+  "Redefined by Sophie 2026-12-16: current = on/after severe-onset (LOCF).",
+  "The patient's severe-onset day for X is the earliest dated day on which",
+  "the overall grade (any_severe) or that organ's stage (severe_<organ>) is",
+  "2 or higher where the source gives a dated grade; otherwise extrapolated",
+  "to X's onset day when severe_X_ever is 1. 0 if severe_X_ever is 0, or the",
+  "sample is before the severe-onset day; 1 if the sample is on or after it.",
+  "A dated grade below 2 on a sample after onset but before severe-onset",
+  "codes that sample 0. NA when severe_X_ever is NA, or severe-onset day or",
+  "sample day is unknown with no bound. Donor/control rows are NA."
+)
+
 rules$any_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$any_agvhd_current,
-    "donor/control rows are NA by rule 1; pre-transplant (day<0) is NA by rule 1; patients who never had aGVHD get 0 at their post-transplant samples with sample_day >= 0.",
-    "Rules in order: (1) donor/control/pre-transplant -> NA; (2) missing day -> NA; (3) ever == 0 -> 0; (4) direct sample-level status; (5) onset day known, before -> 0, on/after -> 1 if source documents still active; (6) else NA."),
+    ALL_ANY_CURRENT,
+    "Pre-transplant samples (sample_day < 0) are before onset by definition and coded 0, not NA. Donor/control rows are NA.",
+    "'transplant' means allo-HSCT; FMT samples are post-transplant."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper states every sample was collected before GVHD developed, so 0 is a documented negative. All sample days range -12..17; pre-transplant (day < 0) stays NA by rule 1."),
-  R("DAmico",   "partial", "harmonized columns",
-    "harmonized `agvhd_day_rel_transplant` (single overall onset day per patient)",
-    "apply_onset_rule: before onset -> 0; on/after -> NA (no resolution date).",
-    "ever == 0 patient or sample before aGVHD onset day",
-    "No resolution date; post-onset samples are NA (ongoing episode unknown)."),
-  R("Fujimoto", "partial", "harmonized columns",
-    "harmonized `agvhd_day_rel_transplant` (overall onset day)",
-    "apply_onset_rule: before onset -> 0; on/after -> NA.",
-    "ever == 0 patient or sample before aGVHD onset",
-    "Supp. Table 2 pages also hold a `Max` day that differs from onset for 15/21 patients; using Max would bound the still-active window more tightly, but not currently used."),
-  R("Ingham",   "partial", "harmonized columns",
-    "harmonized `agvhd_day_rel_transplant` (overall onset day)",
-    "apply_onset_rule: before onset -> 0; on/after -> NA.",
-    "ever == 0 patient or sample before onset",
-    "No resolution date. Fig. 6 shows ticks for 6 patients but they are not in the TSV."),
+    "Artacho Results (`All samples were collected before GVHD development`) and Discussion (`were always collected before GVHD development`).",
+    "every Artacho patient sample -> 0 (pre- and post-transplant alike); no onset day available in the source.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF). Study override: paper asserts every sample is pre-GVHD; sample days run to day +17."),
+  R("DAmico",   "partial", "harmonized column",
+    "harmonized `agvhd_day_rel_transplant` (single overall onset day per patient).",
+    "any_current_core: sample_day < onset -> 0; sample_day >= onset -> 1; ever == 0 -> 0.",
+    "ever == 0 patient, pre-transplant sample, or sample before aGVHD onset day",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF). Caveat: overall onset day is shared across every involved organ."),
+  R("Fujimoto", "partial", "harmonized column",
+    "harmonized `agvhd_day_rel_transplant` (overall onset day).",
+    "any_current_core using overall onset day.",
+    "ever == 0 patient, pre-transplant sample, or sample before aGVHD onset",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF)."),
+  R("Ingham",   "partial", "harmonized column",
+    "harmonized `agvhd_day_rel_transplant` (overall onset day).",
+    "any_current_core using overall onset day.",
+    "ever == 0 patient or sample before overall onset day",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF)."),
   R("Jarosch",  "none", "none",
     "DUMMY stool-to-run mapping still in place; no sample-level signal is trustworthy.",
     "always NA (no provisional values computed from the DUMMY mapping).",
     "never a 0",
-    "Decided by Sophie 2026-12-16. Evidence: Jarosch2023/Metadata/jarosch_stool_to_run_DUMMY.tsv is still in use; the authors' real mapping must replace it before any _current value is written."),
-  R("Liu",      "none", "harmonized column",
-    "All sample days NA (Liu samples are pre-conditioning by study design; the harmonizer forces every row to timepoint = pre-conditioning)",
-    "every sample is pre-conditioning, so base_ok is FALSE and every Liu _current value stays NA by rule 1.",
-    "never a 0 (every sample is pre-conditioning; coded NA by rule 1)",
-    "Decided by Sophie 2026-12-16. Evidence: Liu study design samples each subject once, before conditioning; no post-transplant sample exists to carry a documented 0."),
-  R("Orberg",   "partial", "raw TSV column (sample-level)",
-    "raw `Current_GVHD_Grade` from `OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv` joined on `sample-id`",
-    "rule 3 (ever == 0 -> 0) then rule 4: Current_GVHD_Grade > 0 -> 1; == 0 -> 0.",
-    "ever == 0 patient, OR a day>=0 patient sample with Current_GVHD_Grade == 0",
-    "Orberg records GI only, so any_agvhd_current == any_gut_agvhd_current here. 6 Munich samples of grade-2 patients are coded 2 more than 3 days before `Onset_days`, which may inflate 'active' count."),
-  R("Spindelboeck","partial", "paper (Supp. Table 1 clinical response + discharge days)",
-    "Supp. Table 1 'Clinical response': A discharged without GvHD symptoms at +119, B at +95, G at +215, H at +564. C, D, E, F, I, J never had such a discharge day.",
-    "responders A/B/G/H: patient samples on or before the discharge day -> 1; later samples -> NA. For samples with NA sample day, parse the Time '<N' upper bound and code 1 if N <= discharge day. Patients without a discharge day (C,D,E,F,I,J): every patient sample -> 1 regardless of day.",
-    "never 0 (every patient enrolled with active refractory intestinal aGVHD)",
-    "Decided by Sophie 2026-12-16. Evidence: Supp. Table 1 clinical response discharge days A +119, B +95, G +215, H +564; discharge days will be written to gvhd_paper_derived.tsv in the next step."),
+    "Redefined by Sophie 2026-12-16. Study override: the authors' mapping must replace jarosch_stool_to_run_DUMMY.tsv before any Jarosch _current value is written."),
+  R("Liu",      "full", "harmonized column",
+    "Every Liu sample is pre-conditioning (study design); the harmonizer sets sample_day_rel_transplant NA / forces timepoint pre-conditioning.",
+    "study override: recipient (patient) samples -> 0 by rule 4 (pre-transplant = before onset); donors stay NA by rule 1.",
+    "every Liu recipient sample is pre-conditioning and thus before any potential onset",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF). Study override makes this a documented 0 even though the harmonized sample day is NA."),
+  R("Orberg",   "partial", "harmonized column + raw TSV `Day` for the POST bound",
+    "harmonized `agvhd_day_rel_transplant` (= `gut_gvhd_day_rel_transplant` since Orberg records GI only). Raw `Day` = \"35+\" marks POST samples taken on or after day 35 with sample_day NA.",
+    "any_current_core; for POST samples (day NA, Day == \"35+\") code 1 when onset_day <= 35 and NA when later or unknown.",
+    "ever == 0 patient, pre-transplant sample, or sample before onset day",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF). Munich onset days before day 21 were landmark-truncated to day 21 in the paper data; Munich samples with day < 21 in patients whose onset day is exactly 21 are coded 0 instead of 1 (the Munich truncation count is reported by build_gvhd_outcomes)."),
+  R("Spindelboeck","full", "harmonized column + study-design assertion",
+    "harmonized `agvhd_day_rel_transplant` = `GVHD_Onset_Day`. Every patient sample is on or after GVHD onset by study design (FMT was given for refractory GVHD); build_gvhd_outcomes asserts this and refuses to backfill otherwise.",
+    "every Spindelboeck patient sample -> 1, including samples whose day is NA. Donor rows (FMT donor stools) -> NA.",
+    "never 0 (every patient enrolled with active refractory intestinal aGVHD; every patient sample is on/after onset)",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF). FMT samples are post-transplant; the only Spindelboeck samples before allo-HSCT day 0 are FMT donor stools (donor rows)."),
   R("Vallet",   "partial", "harmonized column",
-    "harmonized `agvhd_day_rel_transplant` (`dat.agvhd - dat.hsct`)",
-    "apply_onset_rule: before onset -> 0; on/after -> NA.",
-    "ever == 0 patient or sample before onset",
-    "No resolution date.")
+    "harmonized `agvhd_day_rel_transplant` (= `dat.agvhd - dat.hsct`).",
+    "any_current_core using overall onset day.",
+    "ever == 0 patient, pre-transplant sample, or sample before onset day",
+    "Redefined by Sophie 2026-12-16: current = on/after onset (LOCF).")
 )
 
-# any_severe_agvhd_current -------------------------------------------------
 rules$any_severe_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$any_severe_agvhd_current,
-    "any_agvhd_current = 0 -> severe = 0; any_agvhd_current = 1 AND max ever grade/stage < 2 -> 0; stage at/bracketing sample day >= 2 -> 1; else NA.",
-    "A grade 'at or bracketing' the sample day is rarely recorded; most studies will have severity NA for post-onset samples."),
+    ALL_SEVERE_CURRENT,
+    "severe_X_ever == 0 -> 0; severe-onset day known and sample before it -> 0; sample on/after -> 1; severe_X_ever NA, or day missing, -> NA; dated grade < 2 on sample after onset but before severe-onset -> 0.",
+    "'transplant' means allo-HSCT; FMT samples are post-transplant."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed, so severity on the sample day is 0 wherever any_agvhd_current = 0.",
-    "every post-transplant patient sample -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement. Severity inherits from any_agvhd_current (0 at every post-transplant sample)."),
-  R("DAmico",   "partial", "harmonized column",
-    "harmonized `agvhd_grade` is NA for DAmico (no overall grade in source); organ stages present but at single shared onset day",
-    "severe = 0 when current = 0; else NA (no per-sample stage).",
-    "ever severe == 0 patient at a post-transplant sample",
-    "No per-sample severity. The stage-based 'at onset or ever' severe is captured in severe_<organ>_current."),
-  R("Fujimoto", "partial", "harmonized column",
-    "harmonized `agvhd_day_rel_transplant` and `agvhd_grade` (overall Max grade)",
-    "severe = 0 when current = 0; else NA.",
-    "ever severe == 0 patient at a post-transplant sample",
-    "Severity 'at sample day' not recorded; Max grade is over course."),
-  R("Ingham",   "partial", "harmonized column",
-    "harmonized `agvhd_grade` (overall grade)",
-    "severe = 0 when current = 0; else NA.",
-    "ever severe == 0 patient at a post-transplant sample",
-    "Overall-grade-only study."),
+    "Artacho paper asserts every sample is pre-GVHD; severity cannot be post-severe-onset for any sample.",
+    "study override: every Artacho patient sample -> 0 (pre- and post-transplant alike).",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override; all severity extrapolated (no dated grade)."),
+  R("DAmico",   "partial", "harmonized column (extrapolated)",
+    "harmonized `agvhd_day_rel_transplant`; no per-sample grade dated in the source.",
+    "severe_current_core with severe-onset day = overall onset day (extrapolated when severe_agvhd_ever == 1).",
+    "severe_agvhd_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All severity extrapolated (no dated grade)."),
+  R("Fujimoto", "partial", "harmonized column (extrapolated)",
+    "harmonized `agvhd_day_rel_transplant` and `agvhd_grade`; no per-sample grade dated.",
+    "severe_current_core with severe-onset day extrapolated to overall onset day.",
+    "severe_agvhd_ever == 0; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All severity extrapolated."),
+  R("Ingham",   "partial", "harmonized column (extrapolated)",
+    "harmonized `agvhd_day_rel_transplant`, `agvhd_grade` (overall).",
+    "severe_current_core with severe-onset day extrapolated to overall onset day.",
+    "severe_agvhd_ever == 0; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All severity extrapolated."),
   R("Jarosch",  "none", "none",
     "DUMMY stool-to-run mapping still in place.",
     "always NA (no provisional severity computed from the DUMMY mapping).",
     "never a 0",
-    "Decided by Sophie 2026-12-16. Evidence: DUMMY mapping blocks any sample-level claim; the authors' mapping must replace jarosch_stool_to_run_DUMMY.tsv before any Jarosch _current value is written."),
-  R("Liu",      "none", "harmonized column",
-    "Current itself is NA (sample day NA)",
-    "always NA",
-    "never a 0",
-    "Every sample pre-conditioning."),
-  R("Orberg",   "partial", "raw TSV column (sample-level) + patient GVHD_Grade",
-    "raw `Current_GVHD_Grade` (0/1/2) joined on sample-id; patient-level `pat_gut_stage` (1 for grade 1, 3 for pooled grades 2-4).",
-    "Current_GVHD_Grade == 0 -> 0; active (1 or 2) AND pat_gut_stage == 1 -> 0; active AND pat_gut_stage == 3 (severe pool) -> NA. Within each patient Current_GVHD_Grade never changes across active samples, so it carries the patient's overall grade/active flag, not per-sample severity.",
-    "Current_GVHD_Grade 0 (inactive at sample day), OR active in a grade-1 patient (overall grade 1 = nonsevere)",
-    "Decided by Sophie 2026-12-16. Evidence: within-patient constancy of Current_GVHD_Grade across active samples (Regensburg codes 1 only in grade-1 patients and 2 only in the severe pool; Munich codes only 0/2). Expected observed counts: 197 samples 0 from inactivity, 38 samples 0 from grade-1 patients, 34 samples NA. Rule 4 outranks rule 5: samples coded active before the patient's onset day keep the direct sample status."),
-  R("Spindelboeck","partial", "paper (Supp. Table 1 clinical response)",
-    "Every patient was overall grade IV and lower GI stage 2-4 at first FMT; after FMT, severity is recorded only for non-responders (clinical response NC or n/a: C, E, F, I, J). Responders A, B, D, G, H (CR or PR) have no severity reading after FMT.",
-    "pre-FMT1 sample (sample_title 'pre-treatment' or 'pre-FMT1') -> 1 (grade IV and lower GI 2-4 at first FMT; B's lower GI stage 2 counts as severe under 2+). Post-FMT1 samples: 1 for non-responders (C, E, F, I, J); NA for responders (A, B, D, G, H).",
-    "ever severe == 0 patient (none exist; every patient was grade IV at first FMT)",
-    "Decided by Sophie 2026-12-16. Evidence: Supp. Table 1 lists overall grade IV and lower GI stage 2-4 at first FMT for every patient, and clinical response categories for post-FMT follow-up."),
-  R("Vallet",   "partial", "harmonized column",
-    "harmonized `agvhd_grade` (overall grade)",
-    "severe = 0 when current = 0; else NA.",
-    "ever severe == 0 patient at a post-transplant sample",
-    "No per-sample severity. Max grade in TSV is III.")
+    "Redefined by Sophie 2026-12-16. Study override: once the real mapping replaces jarosch_stool_to_run_DUMMY.tsv, the biopsy `clinical GvHD total` becomes a dated grade on each biopsy's day."),
+  R("Liu",      "full", "harmonized column",
+    "Every Liu recipient sample is pre-conditioning.",
+    "study override: recipient samples -> 0 (before any severe-onset); donors NA.",
+    "every Liu recipient sample is pre-conditioning",
+    "Redefined by Sophie 2026-12-16. Study override."),
+  R("Orberg",   "partial", "harmonized column (extrapolated)",
+    "harmonized `agvhd_day_rel_transplant` (= `gut_gvhd_day_rel_transplant`). Current_GVHD_Grade is NOT used as a dated grade: within each patient it is constant across active samples and carries the patient's overall grade, not severity on the sample day. Those samples are recorded in the conflicts tibble.",
+    "severe_current_core with severe-onset day extrapolated to onset day; POST sample bound applies.",
+    "severe_agvhd_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. Current_GVHD_Grade does not qualify as a dated grade; conflicts tibble lists samples coded active before the patient's onset day. Munich truncation caveat applies as for any_agvhd_current."),
+  R("Spindelboeck","full", "raw TSV + paper (dated)",
+    "GVHD_Onset_Grade at GVHD_Onset_Day (dated) and the first-FMT overall grade IV at fmt_cycle_day==first FMT (dated). Backfilled to every pre-FMT1 patient sample as a dated grade on that sample's day; LOCF forward from first FMT to every post-FMT1 sample.",
+    "severe_current_core with sample-level dated grade = overall grade IV (4) for every patient sample. Severe-onset day = onset day when onset_grade >= 2, else first-FMT day.",
+    "never 0 (every patient reaches overall grade IV at first FMT and every patient sample is on/after onset)",
+    "Redefined by Sophie 2026-12-16. Dated grades come from the onset stage (6/10 patients: B,E,G,H,I,J with onset_grade >= 2) and the first-FMT overall grade IV (all 10). Build reports per-patient severe-onset-source counts."),
+  R("Vallet",   "partial", "harmonized column (extrapolated)",
+    "harmonized `agvhd_day_rel_transplant`, `agvhd_grade` (overall).",
+    "severe_current_core with severe-onset day extrapolated to overall onset day.",
+    "severe_agvhd_ever == 0; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All severity extrapolated.")
 )
 
-# Organ _current outcomes. Same structure as any_agvhd_current, keyed on organ.
 rules$any_gut_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$any_gut_agvhd_current,
-    "donor/control/pre-transplant -> NA; ever_gut == 0 -> 0; onset-day arithmetic otherwise.",
-    "Same rule-order as any_agvhd_current."),
+    ALL_ANY_CURRENT,
+    "Pre-transplant samples are before onset by definition and coded 0. Donor/control rows NA.",
+    "Keyed on `gut_gvhd_day_rel_transplant`."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed.",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement. LGI-only severity caveat carries from _ever."),
+    "Artacho paper asserts every sample is pre-GVHD; no onset day available.",
+    "study override: every Artacho patient sample -> 0.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override. LGI-only caveat carries from _ever."),
   R("DAmico",   "partial", "harmonized column",
-    "harmonized `gut_gvhd_day_rel_transplant` (single shared onset day per patient)",
-    "apply_onset_rule.",
-    "ever gut == 0 patient or sample before gut-onset day",
-    "The onset day is the overall aGVHD onset, used across every involved organ."),
+    "harmonized `gut_gvhd_day_rel_transplant` (= overall onset day; shared across organs).",
+    "any_current_core using gut onset day.",
+    "ever gut == 0 patient, pre-transplant sample, or sample before gut-onset day",
+    "Redefined by Sophie 2026-12-16. Caveat: overall onset copied to every involved organ; a sample between overall onset and the gut's true onset is coded 1."),
   R("Fujimoto", "partial", "harmonized column",
-    "harmonized `gut_gvhd_day_rel_transplant` (overall onset day; organ-specific onset not recorded)",
-    "apply_onset_rule.",
-    "ever gut == 0 patient or sample before onset",
-    "Organ onset = overall onset; may misclassify samples where organ involvement began later."),
+    "harmonized `gut_gvhd_day_rel_transplant` (= overall onset day).",
+    "any_current_core using gut onset day.",
+    "ever gut == 0 patient, pre-transplant sample, or sample before gut-onset",
+    "Redefined by Sophie 2026-12-16. Caveat: organ onset copied from overall; a sample between overall onset and the gut's true onset is coded 1."),
   R("Ingham",   "none", "none",
     "No gut-specific column",
     "always NA",
     "never a 0",
-    "Ingham organ breakdown not recorded."),
+    "Redefined by Sophie 2026-12-16. Ingham organ breakdown not recorded."),
   R("Jarosch",  "none", "none",
     "DUMMY stool-to-run mapping still in place.",
     "always NA (no provisional values computed from the DUMMY mapping).",
     "never a 0",
-    "Decided by Sophie 2026-12-16. Evidence: DUMMY mapping blocks any sample-level claim; the authors' mapping must replace jarosch_stool_to_run_DUMMY.tsv before any Jarosch _current value is written."),
-  R("Liu",      "none", "harmonized column",
-    "All sample days NA (Liu samples pre-conditioning by study design)",
-    "every sample is pre-conditioning, so base_ok is FALSE and every Liu _current value stays NA by rule 1.",
-    "never a 0 (every sample is pre-conditioning; coded NA by rule 1)",
-    "Decided by Sophie 2026-12-16. Evidence: Liu study design samples each subject once, before conditioning."),
-  R("Orberg",   "available", "raw TSV column (sample-level)",
-    "raw `Current_GVHD_Grade` from `orbergMO_meta_qiime.tsv` joined on sample-id",
-    "rule 3 (ever=0 -> 0) then rule 4: Current_GVHD_Grade > 0 -> 1; == 0 -> 0.",
-    "ever gut == 0 patient, OR day>=0 patient sample with Current_GVHD_Grade == 0",
-    "Orberg records GI only -- same as any_agvhd_current. Rule 4 outranks rule 5: samples coded active before the patient's onset day keep the direct sample status."),
-  R("Spindelboeck","partial", "paper (Supp. Table 1 clinical response + discharge days)",
-    "Supp. Table 1 'Clinical response': A discharged without GvHD symptoms at +119, B at +95, G at +215, H at +564. C, D, E, F, I, J never had such a discharge day.",
-    "responders A/B/G/H: patient samples on or before the discharge day -> 1; later samples -> NA. For samples with NA sample day, parse the Time '<N' upper bound and code 1 if N <= discharge day. Patients without a discharge day (C,D,E,F,I,J): every patient sample -> 1 regardless of day.",
-    "never 0 (every patient enrolled with active refractory intestinal aGVHD)",
-    "Decided by Sophie 2026-12-16. Evidence: Supp. Table 1 clinical response discharge days A +119, B +95, G +215, H +564; discharge days will be written to gvhd_paper_derived.tsv in the next step."),
+    "Redefined by Sophie 2026-12-16. Study override."),
+  R("Liu",      "full", "harmonized column",
+    "Every Liu sample is pre-conditioning.",
+    "study override: recipient samples -> 0; donors NA.",
+    "every Liu recipient sample is pre-conditioning",
+    "Redefined by Sophie 2026-12-16. Study override. Caveat: Liu copies the overall onset onto involved organs where applicable (but all Liu samples are pre-conditioning so the caveat is moot here)."),
+  R("Orberg",   "partial", "harmonized column + POST bound",
+    "harmonized `gut_gvhd_day_rel_transplant` (= agvhd onset day; Orberg GI only). POST samples with raw `Day` == \"35+\" get sample_day NA.",
+    "any_current_core; for POST samples, code 1 when onset_day <= 35 and NA when later or unknown.",
+    "ever gut == 0 patient, pre-transplant sample, or sample before gut-onset day",
+    "Redefined by Sophie 2026-12-16. Equal to any_agvhd_current for Orberg (GI only)."),
+  R("Spindelboeck","full", "study-design assertion",
+    "Every patient sample is on or after GVHD onset by study design (asserted).",
+    "every Spindelboeck patient sample -> 1, including NA-day samples; donors NA.",
+    "never 0 (every patient enrolled with refractory intestinal aGVHD and every patient sample is on/after onset)",
+    "Redefined by Sophie 2026-12-16. FMT samples are post-transplant; FMT donor stools are donor rows."),
   R("Vallet",   "none", "none",
     "No gut-specific column",
     "always NA",
     "never a 0",
-    "Vallet organ breakdown not recorded.")
+    "Redefined by Sophie 2026-12-16. Vallet organ breakdown not recorded.")
 )
 
 rules$severe_gut_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$severe_gut_agvhd_current,
-    "gut-current=0 -> 0; gut-current=1 AND max ever gut stage < 2 -> 0; stage at sample day >= 2 -> 1; else NA.",
-    "Orberg stage 3 = severe GI per paper (= Current_GVHD_Grade 2)."),
+    ALL_SEVERE_CURRENT,
+    "severe_gut_ever == 0 -> 0; sample before severe-onset -> 0; sample on/after -> 1; NA when severe_ever NA or day missing.",
+    "Keyed on gut stage."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed, so severity on the sample day is 0 wherever gut_current = 0 (i.e., every post-transplant sample).",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement. LGI-only severity caveat carries from _ever."),
-  R("DAmico",   "partial", "harmonized column",
-    "harmonized `gut_gvhd_stage` (at onset) but no per-sample stage",
-    "severe = 0 when gut_current = 0; else NA.",
-    "ever severe gut == 0 patient at a post-transplant sample",
-    "No per-sample stage."),
-  R("Fujimoto", "partial", "harmonized column",
-    "harmonized `gut_gvhd_stage` (Max over course) but no per-sample stage",
-    "severe = 0 when gut_current = 0; else NA.",
-    "ever severe gut == 0 patient at a post-transplant sample",
-    "No per-sample stage."),
+    "Artacho paper asserts every sample is pre-GVHD; no onset day.",
+    "study override: every Artacho patient sample -> 0.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override. LGI-only caveat carries from _ever."),
+  R("DAmico",   "partial", "harmonized column (extrapolated)",
+    "harmonized `gut_gvhd_stage` (at onset); no per-sample stage dated.",
+    "severe_current_core with severe-onset day = gut onset day (extrapolated when severe_gut_ever == 1).",
+    "severe_gut_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All gut severity extrapolated."),
+  R("Fujimoto", "partial", "harmonized column (extrapolated)",
+    "harmonized `gut_gvhd_stage` (Max over course); no per-sample stage dated.",
+    "severe_current_core with severe-onset day extrapolated to gut onset day.",
+    "severe_gut_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All gut severity extrapolated."),
   R("Ingham",   "none", "none",
     "No gut-specific stage",
     "always NA",
     "never a 0",
-    "Ingham organ breakdown not recorded."),
+    "Redefined by Sophie 2026-12-16. Ingham organ breakdown not recorded."),
   R("Jarosch",  "none", "none",
     "DUMMY stool-to-run mapping still in place.",
     "always NA (no provisional severity computed from the DUMMY mapping).",
     "never a 0",
-    "Decided by Sophie 2026-12-16. Evidence: DUMMY mapping blocks any sample-level claim; the authors' mapping must replace jarosch_stool_to_run_DUMMY.tsv before any Jarosch _current value is written."),
+    "Redefined by Sophie 2026-12-16. Study override."),
   R("Liu",      "none", "harmonized column (explicitly excluded)",
-    "Liu's `gut_gvhd_stage` is overall grade copied in; current itself is NA",
-    "always NA",
+    "Liu's `gut_gvhd_stage` is overall grade copied in; no gut organ stage recorded.",
+    "always NA (user rule; study override would be 0 for Liu but severe_gut_ever is NA).",
     "never a 0",
-    "Liu organ severity not recorded."),
-  R("Orberg",   "partial", "raw TSV column (sample-level) + patient GVHD_Grade",
-    "raw `Current_GVHD_Grade` (0/1/2) joined on sample-id; patient-level `pat_gut_stage` (1 for grade 1, 3 for pooled grades 2-4).",
-    "Current_GVHD_Grade == 0 -> 0; active (1 or 2) AND pat_gut_stage == 1 -> 0; active AND pat_gut_stage == 3 (severe pool) -> NA. Within each patient Current_GVHD_Grade never changes across active samples, so it carries the patient's overall grade/active flag, not per-sample severity.",
-    "Current_GVHD_Grade 0 (inactive at sample day), OR active in a grade-1 patient (overall grade 1 = nonsevere)",
-    "Decided by Sophie 2026-12-16. Evidence: within-patient constancy of Current_GVHD_Grade across active samples (Regensburg codes 1 only in grade-1 patients and 2 only in the severe pool; Munich codes only 0/2). Expected observed counts: 197 samples 0 from inactivity, 38 samples 0 from grade-1 patients, 34 samples NA. Rule 4 outranks rule 5: samples coded active before the patient's onset day keep the direct sample status."),
-  R("Spindelboeck","partial", "paper (Supp. Table 1 clinical response)",
-    "Every patient was overall grade IV and lower GI stage 2-4 at first FMT; after FMT, severity is recorded only for non-responders (clinical response NC or n/a: C, E, F, I, J). Responders A, B, D, G, H (CR or PR) have no severity reading after FMT.",
-    "pre-FMT1 sample (sample_title 'pre-treatment' or 'pre-FMT1') -> 1 (grade IV and lower GI 2-4 at first FMT; B's lower GI stage 2 counts as severe under 2+). Post-FMT1 samples: 1 for non-responders (C, E, F, I, J); NA for responders (A, B, D, G, H).",
-    "ever severe gut == 0 patient (none exist; every patient was grade IV at first FMT)",
-    "Decided by Sophie 2026-12-16. Evidence: Supp. Table 1 overall grade IV and lower GI stage 2-4 at first FMT for every patient; clinical response categories for post-FMT follow-up."),
+    "Redefined by Sophie 2026-12-16. Liu organ severity not recorded."),
+  R("Orberg",   "partial", "harmonized column (extrapolated)",
+    "harmonized `gut_gvhd_stage == 3` (pooled grades 2-4); no sample-level stage used (Current_GVHD_Grade excluded).",
+    "severe_current_core with severe-onset day extrapolated to gut onset day; POST sample bound applies.",
+    "severe_gut_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. Equal to any_severe_agvhd_current for Orberg (GI only). Current_GVHD_Grade in the conflicts tibble."),
+  R("Spindelboeck","full", "raw TSV + paper (dated)",
+    "GVHD_Onset_Grade at GVHD_Onset_Day for gut-at-onset patients (H, I, J with lower-GI onset stage >= 2); `gut_gvhd_grade` at first FMT (lower-GI stage 2-4 for 9/10, stage 2 for B). Backfilled to pre-FMT1 patient samples and LOCF forward.",
+    "severe_current_core with sample-level dated gut stage. Severe-onset day = onset day for gut-at-onset severe patients, else first-FMT day.",
+    "never 0 (every patient reaches lower-GI stage >= 2 at first FMT and every patient sample is on/after onset)",
+    "Redefined by Sophie 2026-12-16. Dated gut grades: 3 at onset (H, I, J); 7 at first FMT (A, B, C, D, E, F, G)."),
   R("Vallet",   "none", "none",
     "No gut-specific stage",
     "always NA",
     "never a 0",
-    "Vallet organ breakdown not recorded.")
+    "Redefined by Sophie 2026-12-16. Vallet organ breakdown not recorded.")
 )
 
 rules$any_skin_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$any_skin_agvhd_current,
-    "parallel to any_agvhd_current.",
-    "Skin onset day only exists where the source records a per-organ day."),
+    ALL_ANY_CURRENT,
+    "Pre-transplant samples before onset -> 0. Donor/control rows NA.",
+    "Keyed on `skin_gvhd_day_rel_transplant`."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed.",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement. All Artacho samples are pre-GVHD."),
+    "Artacho paper asserts every sample is pre-GVHD.",
+    "study override: every Artacho patient sample -> 0.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override."),
   R("DAmico",   "partial", "harmonized column",
-    "harmonized `skin_gvhd_day_rel_transplant` (shared with overall onset)",
-    "apply_onset_rule.",
-    "ever skin == 0 patient or sample before onset",
-    "Shared onset day across organs."),
+    "harmonized `skin_gvhd_day_rel_transplant` (= overall onset day).",
+    "any_current_core using skin onset day.",
+    "ever skin == 0 patient, pre-transplant sample, or sample before skin-onset",
+    "Redefined by Sophie 2026-12-16. Caveat: overall onset copied onto skin; a sample between overall onset and skin's true onset is coded 1."),
   R("Fujimoto", "partial", "harmonized column",
-    "harmonized `skin_gvhd_day_rel_transplant` (= overall onset)",
-    "apply_onset_rule.",
-    "ever skin == 0 patient or sample before onset",
-    "Organ onset = overall onset."),
+    "harmonized `skin_gvhd_day_rel_transplant` (= overall onset day).",
+    "any_current_core using skin onset day.",
+    "ever skin == 0 patient, pre-transplant sample, or sample before skin-onset",
+    "Redefined by Sophie 2026-12-16. Caveat: organ onset copied from overall; a sample between overall onset and skin's true onset is coded 1."),
   R("Ingham",   "none", "none",
     "No skin-specific column",
     "always NA",
     "never a 0",
-    "Ingham organ breakdown not recorded."),
+    "Redefined by Sophie 2026-12-16. Ingham organ breakdown not recorded."),
   R("Jarosch",  "none", "none",
     "No skin finding",
     "always NA",
     "never a 0",
-    "Jarosch is GI-only."),
-  R("Liu",      "none", "harmonized column",
-    "Sample days NA (Liu samples pre-conditioning by study design)",
-    "every sample is pre-conditioning, so base_ok is FALSE and the value stays NA by rule 1.",
-    "never a 0 (every sample is pre-conditioning; coded NA by rule 1)",
-    "Decided by Sophie 2026-12-16. Evidence: Liu study design samples each subject once, before conditioning."),
+    "Redefined by Sophie 2026-12-16. Jarosch is GI-only."),
+  R("Liu",      "full", "harmonized column",
+    "Every Liu sample is pre-conditioning.",
+    "study override: recipient samples -> 0; donors NA.",
+    "every Liu recipient sample is pre-conditioning",
+    "Redefined by Sophie 2026-12-16. Study override."),
   R("Orberg",   "none", "none",
     "No skin GVHD recorded",
     "always NA",
     "never a 0",
-    "Orberg records GI only."),
-  R("Spindelboeck","none", "paper",
-    "No per-sample skin status; onset organ only tells whether skin was involved at onset.",
-    "always NA",
-    "never a 0",
-    "Progression of skin involvement post-onset not recorded."),
+    "Redefined by Sophie 2026-12-16. Orberg records GI only."),
+  R("Spindelboeck","full", "study-design override",
+    "any_skin_agvhd_ever (patient-level): 1 for A, B, D, E, F, J (onset organ includes skin); NA otherwise. GVHD_Onset_Day marks onset.",
+    "study-design override (all patient samples after onset): 1 for every patient sample, including samples whose day is NA, when any_skin_agvhd_ever is 1; NA when the _ever column is NA.",
+    "never a documented 0",
+    "Redefined by Sophie 2026-12-16; override extended from any_agvhd / any_gut to skin / liver 2026-12-16 so severe_skin_current nests inside any_skin_current on pre-FMT1 / NA-day rows of B/E/J. Every patient sample was taken at or after the first FMT (given for refractory GVHD after onset)."),
   R("Vallet",   "none", "none",
     "No skin-specific column",
     "always NA",
     "never a 0",
-    "Vallet organ breakdown not recorded.")
+    "Redefined by Sophie 2026-12-16. Vallet organ breakdown not recorded.")
 )
 
 rules$severe_skin_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$severe_skin_agvhd_current,
-    "skin-current=0 -> 0; skin-current=1 AND max ever skin stage < 2 -> 0; stage at sample day >= 2 -> 1; else NA.",
-    "No study records skin stage per sample."),
+    ALL_SEVERE_CURRENT,
+    "severe_skin_ever == 0 -> 0 (not used; no study records a 0); sample before severe-onset -> 0; sample on/after -> 1; NA when severe_skin_ever NA or day missing.",
+    "Skin dated grades: Spindelboeck onset stage only."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed, so severity on the sample day is 0 wherever skin_current = 0 (i.e., every post-transplant sample).",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement."),
-  R("DAmico",   "partial", "harmonized column",
-    "harmonized `skin_gvhd_stage` (at onset) but no per-sample stage",
-    "severe = 0 when skin_current = 0; else NA.",
-    "ever severe skin == 0 patient at a post-transplant sample",
-    ""),
-  R("Fujimoto", "partial", "harmonized column",
-    "harmonized `skin_gvhd_stage` (Max over course) but no per-sample stage",
-    "severe = 0 when skin_current = 0; else NA.",
-    "ever severe skin == 0 patient at a post-transplant sample",
-    ""),
+    "Artacho paper asserts every sample is pre-GVHD.",
+    "study override: every Artacho patient sample -> 0.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override."),
+  R("DAmico",   "partial", "harmonized column (extrapolated)",
+    "harmonized `skin_gvhd_stage` (at onset).",
+    "severe_current_core with severe-onset extrapolated to skin onset day.",
+    "severe_skin_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All skin severity extrapolated."),
+  R("Fujimoto", "partial", "harmonized column (extrapolated)",
+    "harmonized `skin_gvhd_stage` (Max over course).",
+    "severe_current_core with severe-onset extrapolated to skin onset day.",
+    "severe_skin_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All skin severity extrapolated."),
   R("Ingham",   "none", "none",
     "No skin-specific stage",
     "always NA",
     "never a 0",
-    "Ingham organ breakdown not recorded."),
+    "Redefined by Sophie 2026-12-16. Ingham organ breakdown not recorded."),
   R("Jarosch",  "none", "none",
     "No skin finding",
     "always NA",
     "never a 0",
-    "Jarosch is GI-only."),
+    "Redefined by Sophie 2026-12-16. Jarosch is GI-only."),
   R("Liu",      "none", "harmonized column (explicitly excluded)",
-    "Liu's `skin_gvhd_stage` is overall grade copied in; sample days NA.",
-    "always NA",
+    "Liu's `skin_gvhd_stage` is overall grade copied in; study override would be 0 but severe_skin_ever is NA.",
+    "always NA (severe_skin_ever is NA for all Liu patients).",
     "never a 0",
-    "No skin severity."),
+    "Redefined by Sophie 2026-12-16. No skin severity."),
   R("Orberg",   "none", "none",
     "No skin GVHD recorded",
     "always NA",
     "never a 0",
-    "Orberg records GI only."),
-  R("Spindelboeck","none", "paper",
-    "No per-sample skin status/stage.",
-    "always NA",
-    "never a 0",
-    ""),
+    "Redefined by Sophie 2026-12-16. Orberg records GI only."),
+  R("Spindelboeck","partial", "raw TSV (dated)",
+    "GVHD_Onset_Grade at GVHD_Onset_Day for patients whose onset organ includes skin AND onset_grade >= 2 (B stage 2; E stage 2; J stage 4). Carried forward (LOCF) to every patient sample of those patients.",
+    "severe_current_core with sample-level dated skin stage = onset_grade for B/E/J.",
+    "never a documented 0",
+    "Redefined by Sophie 2026-12-16. Dated skin grades for B, E, J only; no first-FMT skin stage in source. Other patients severe_skin_ever is NA, so _current NA. Nests inside any_skin_agvhd_current after the 2026-12-16 override extension (any_skin_current also = 1 on pre-FMT1 / NA-day rows of B/E/J)."),
   R("Vallet",   "none", "none",
     "No skin-specific stage",
     "always NA",
     "never a 0",
-    "")
+    "Redefined by Sophie 2026-12-16. Vallet organ breakdown not recorded.")
 )
 
 rules$any_liver_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$any_liver_agvhd_current,
-    "parallel to any_agvhd_current.",
-    "Liver onset day only exists where the source records a per-organ day."),
+    ALL_ANY_CURRENT,
+    "Pre-transplant samples before onset -> 0. Donor/control rows NA.",
+    "Keyed on `liver_gvhd_day_rel_transplant`."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed.",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement. All Artacho samples are pre-GVHD."),
+    "Artacho paper asserts every sample is pre-GVHD.",
+    "study override: every Artacho patient sample -> 0.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override."),
   R("DAmico",   "partial", "harmonized column",
-    "harmonized `liver_gvhd_day_rel_transplant` (shared with overall onset)",
-    "apply_onset_rule.",
-    "ever liver == 0 patient or sample before onset",
-    "Shared onset day across organs."),
+    "harmonized `liver_gvhd_day_rel_transplant` (= overall onset day).",
+    "any_current_core using liver onset day.",
+    "ever liver == 0 patient, pre-transplant sample, or sample before liver-onset",
+    "Redefined by Sophie 2026-12-16. Caveat: overall onset copied onto liver."),
   R("Fujimoto", "partial", "harmonized column",
-    "harmonized `liver_gvhd_day_rel_transplant` (= overall onset)",
-    "apply_onset_rule.",
-    "ever liver == 0 patient or sample before onset",
-    "Organ onset = overall onset."),
+    "harmonized `liver_gvhd_day_rel_transplant` (= overall onset day).",
+    "any_current_core using liver onset day.",
+    "ever liver == 0 patient, pre-transplant sample, or sample before liver-onset",
+    "Redefined by Sophie 2026-12-16. Caveat: organ onset copied from overall; sample between overall onset and liver's true onset coded 1."),
   R("Ingham",   "none", "none",
     "No liver-specific column",
     "always NA",
     "never a 0",
-    "Ingham organ breakdown not recorded."),
+    "Redefined by Sophie 2026-12-16. Ingham organ breakdown not recorded."),
   R("Jarosch",  "none", "none",
     "No liver finding",
     "always NA",
     "never a 0",
-    "Jarosch is GI-only."),
-  R("Liu",      "none", "harmonized column",
-    "Sample days NA (Liu samples pre-conditioning by study design)",
-    "every sample is pre-conditioning, so base_ok is FALSE and the value stays NA by rule 1.",
-    "never a 0 (every sample is pre-conditioning; coded NA by rule 1)",
-    "Decided by Sophie 2026-12-16. Evidence: Liu study design samples each subject once, before conditioning."),
+    "Redefined by Sophie 2026-12-16. Jarosch is GI-only."),
+  R("Liu",      "full", "harmonized column",
+    "Every Liu sample is pre-conditioning.",
+    "study override: recipient samples -> 0; donors NA.",
+    "every Liu recipient sample is pre-conditioning",
+    "Redefined by Sophie 2026-12-16. Study override."),
   R("Orberg",   "none", "none",
     "No liver GVHD recorded",
     "always NA",
     "never a 0",
-    "Orberg records GI only."),
-  R("Spindelboeck","none", "paper",
-    "No per-sample liver status.",
-    "always NA",
-    "never a 0",
-    ""),
+    "Redefined by Sophie 2026-12-16. Orberg records GI only."),
+  R("Spindelboeck","full", "study-design override",
+    "any_liver_agvhd_ever (patient-level): 1 for G, H (onset organ includes liver); NA otherwise. GVHD_Onset_Day marks onset.",
+    "study-design override (all patient samples after onset): 1 for every patient sample, including samples whose day is NA, when any_liver_agvhd_ever is 1; NA when the _ever column is NA.",
+    "never a documented 0",
+    "Redefined by Sophie 2026-12-16; override extended from any_agvhd / any_gut to skin / liver 2026-12-16 so severe_liver_current nests inside any_liver_current on pre-FMT1 / NA-day rows of G/H. Every patient sample was taken at or after the first FMT (given for refractory GVHD after onset)."),
   R("Vallet",   "none", "none",
     "No liver-specific column",
     "always NA",
     "never a 0",
-    "Vallet organ breakdown not recorded.")
+    "Redefined by Sophie 2026-12-16. Vallet organ breakdown not recorded.")
 )
 
 rules$severe_liver_agvhd_current <- bind_rows(
   R("ALL", "", "", "",
-    all_defs$severe_liver_agvhd_current,
-    "liver-current=0 -> 0; else NA (no per-sample stage).",
-    "No study records liver stage per sample."),
+    ALL_SEVERE_CURRENT,
+    "severe_liver_ever == 0 -> 0 (unused); sample before severe-onset -> 0; sample on/after -> 1; NA when severe_liver_ever NA or day missing.",
+    "Liver dated grades: Spindelboeck onset stage only."),
   R("Artacho",  "full", "paper statement",
-    "paper states every Artacho sample was collected before aGVHD developed, so severity on the sample day is 0 wherever liver_current = 0 (i.e., every post-transplant sample).",
-    "every patient sample with sample_day_rel_transplant >= 0 -> 0; pre-transplant samples stay NA by rule 1.",
-    "sample taken before aGVHD onset (paper statement)",
-    "Decided by Sophie 2026-12-16. Evidence: paper statement."),
-  R("DAmico",   "partial", "harmonized column",
-    "harmonized `liver_gvhd_stage` (at onset) but no per-sample stage",
-    "severe = 0 when liver_current = 0; else NA.",
-    "ever severe liver == 0 patient at a post-transplant sample",
-    ""),
-  R("Fujimoto", "partial", "harmonized column",
-    "harmonized `liver_gvhd_stage` (Max over course) but no per-sample stage",
-    "severe = 0 when liver_current = 0; else NA.",
-    "ever severe liver == 0 patient at a post-transplant sample",
-    ""),
+    "Artacho paper asserts every sample is pre-GVHD.",
+    "study override: every Artacho patient sample -> 0.",
+    "paper-stated pre-GVHD sampling",
+    "Redefined by Sophie 2026-12-16. Study override."),
+  R("DAmico",   "partial", "harmonized column (extrapolated)",
+    "harmonized `liver_gvhd_stage` (at onset).",
+    "severe_current_core with severe-onset extrapolated to liver onset day.",
+    "severe_liver_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All liver severity extrapolated."),
+  R("Fujimoto", "partial", "harmonized column (extrapolated)",
+    "harmonized `liver_gvhd_stage` (Max over course).",
+    "severe_current_core with severe-onset extrapolated to liver onset day.",
+    "severe_liver_ever == 0 patient; sample before extrapolated severe-onset",
+    "Redefined by Sophie 2026-12-16. All liver severity extrapolated."),
   R("Ingham",   "none", "none",
     "No liver-specific stage",
     "always NA",
     "never a 0",
-    "Ingham organ breakdown not recorded."),
+    "Redefined by Sophie 2026-12-16. Ingham organ breakdown not recorded."),
   R("Jarosch",  "none", "none",
     "No liver finding",
     "always NA",
     "never a 0",
-    "Jarosch is GI-only."),
+    "Redefined by Sophie 2026-12-16. Jarosch is GI-only."),
   R("Liu",      "none", "harmonized column (explicitly excluded)",
-    "Liu's `liver_gvhd_stage` is overall grade copied in; sample days NA.",
-    "always NA",
+    "Liu's `liver_gvhd_stage` is overall grade copied in; severe_liver_ever is NA.",
+    "always NA (severe_liver_ever is NA for all Liu patients).",
     "never a 0",
-    "No liver severity."),
+    "Redefined by Sophie 2026-12-16. No liver severity."),
   R("Orberg",   "none", "none",
     "No liver GVHD recorded",
     "always NA",
     "never a 0",
-    "Orberg records GI only."),
-  R("Spindelboeck","none", "paper",
-    "No per-sample liver status.",
-    "always NA",
-    "never a 0",
-    ""),
+    "Redefined by Sophie 2026-12-16. Orberg records GI only."),
+  R("Spindelboeck","partial", "raw TSV (dated)",
+    "GVHD_Onset_Grade at GVHD_Onset_Day for G and H (liver at onset, stage 3). Carried forward (LOCF) to every patient sample of G and H.",
+    "severe_current_core with sample-level dated liver stage = onset_grade for G and H.",
+    "never a documented 0",
+    "Redefined by Sophie 2026-12-16. Dated liver grades for G, H only; no first-FMT liver stage in source. Nests inside any_liver_agvhd_current after the 2026-12-16 override extension (any_liver_current also = 1 on pre-FMT1 / NA-day rows of G/H)."),
   R("Vallet",   "none", "none",
     "No liver-specific stage",
     "always NA",
     "never a 0",
-    "")
+    "Redefined by Sophie 2026-12-16. Vallet organ breakdown not recorded.")
 )
 
 # -----------------------------------------------------------------------------
-# 9. Attach counts to each (outcome, study) row and build the final sheets.
+# 5. Attach counts to each (outcome, study) row and build the final sheets.
 # -----------------------------------------------------------------------------
 
 attach_counts <- function(outcome) {
@@ -1548,7 +1060,7 @@ attach_counts <- function(outcome) {
 outcome_sheets <- map(set_names(OUTCOMES), attach_counts)
 
 # -----------------------------------------------------------------------------
-# 10. README sheet.
+# 6. README sheet.
 # -----------------------------------------------------------------------------
 
 outcome_info <- tibble(
@@ -1573,10 +1085,30 @@ shared_rules <- tribble(
   "SR10", "Liu: harmonized _stage columns hold the OVERALL IBMTR grade copied in, NOT an organ stage. Organ severe columns are NA.",
   "SR11", "Ingham, Vallet: overall grade only. Gut/skin/liver columns NA.",
   "SR12", "DAmico: no overall grade. Severity is max organ stage across gut/skin/liver (all three organs recorded).",
-  "SR13", "'current' rules in order: (1) donor/control/pre-transplant (sample_day_rel_transplant < 0) -> NA; (2) missing sample day -> NA; (3) ever == 0 -> 0; (4) direct sample-level status (Orberg Current_GVHD_Grade; Jarosch biopsy linkage when non-DUMMY; Spindelboeck pre-FMT by design); (5) onset day known: before -> 0, on/after -> 1 only if source documents still active, otherwise NA (do not infer resolution from treatment-response text unless it gives a date); (6) else NA.",
-  "SR14", "severe_current = 1 only when a grade/stage measured at or bracketing the sample day is >= 2. 0 when any_current = 0, or any_current = 1 and patient max ever grade/stage < 2. Else NA.",
-  "SR15", "Jarosch: stool-to-run mapping is DUMMY. Any Jarosch _current value is provisional; the authors' mapping must replace jarosch_stool_to_run_DUMMY.tsv before Jarosch _current is reliable.",
-  "SR16", "Counts: expected_n_1, _n_0, _n_NA are over PATIENTS for _ever outcomes and over SAMPLES for _current outcomes, computed from the real harmonized data by applying each row's stated rule."
+  "SR13", paste("Redefined by Sophie 2026-12-16: current = on/after onset (LOCF).",
+                "any_X_current, per sample in order: (1) donor/control -> NA;",
+                "(2) any_X_ever == 0 -> 0; (3) any_X_ever is NA -> NA;",
+                "(4) sample before the onset day -> 0 (this includes",
+                "pre-transplant samples, which are before onset by",
+                "definition); (5) sample on or after the onset day -> 1;",
+                "(6) any_X_ever == 1 but the onset day is unknown, or the",
+                "sample day is unknown with no bound placing it before or",
+                "after onset -> NA. 'current' does NOT mean the GVHD is",
+                "still active."),
+  "SR14", paste("severe_X_current, per sample. The patient's severe-onset day",
+                "for X is the earliest dated day on which the overall grade",
+                "(any_severe) or that organ's stage (severe_<organ>) is 2 or",
+                "higher if the source gives a dated grade, otherwise",
+                "extrapolated to X's onset day when severe_X_ever is 1.",
+                "0 if severe_X_ever is 0, or the sample is before the",
+                "severe-onset day; 1 if on/after it; NA if severe_X_ever is",
+                "NA, or the severe-onset day or the sample day is unknown.",
+                "A dated grade below 2 on a sample after onset but before",
+                "severe-onset codes that sample 0."),
+  "SR15", "'transplant' and 'pre-transplant' always refer to the allogeneic hematopoietic stem cell / bone marrow transplant (allo-HSCT); day 0 of sample_day_rel_transplant. They never refer to fecal microbiota transplantation. In Spindelboeck, FMT samples (pre-FMT1, post-FMTn) are post-transplant; the only Spindelboeck samples before day 0 are FMT donor stools, which are donor rows.",
+  "SR16", "Dated-grade sources (for severe-onset day): Spindelboeck -- GVHD_Onset_Grade at GVHD_Onset_Day and the GVHD status at the first FMT (overall grade IV for all 10; lower GI stage 2-4). Pre-FMT1 patient samples get first-FMT grades backfilled as dated grades on their sample day; LOCF forward from there. Jarosch -- clinical grades at each biopsy (unused while the stool-to-run mapping is DUMMY). Orberg -- Current_GVHD_Grade does NOT qualify (within-patient constant across active samples). Every other study: extrapolated.",
+  "SR17", "Study overrides for _current: Artacho -- every patient sample is 0 (paper statement that samples were taken before GVHD development). Liu -- every recipient sample is pre-conditioning and thus 0 by rule 4; donors NA. Jarosch -- all eight NA until jarosch_stool_to_run_DUMMY.tsv is replaced. Spindelboeck -- every patient sample is on or after GVHD onset (asserted); any_agvhd_current and any_gut_agvhd_current are 1 for every patient sample including NA-day samples.",
+  "SR18", "Counts: expected_n_1, _n_0, _n_NA are over PATIENTS for _ever outcomes and over SAMPLES for _current outcomes, computed by applying each row's stated rule to the harmonized data via build_gvhd_outcomes()."
 )
 
 readme <- bind_rows(
@@ -1589,74 +1121,192 @@ readme <- bind_rows(
 )
 
 # -----------------------------------------------------------------------------
-# 11. Compile workbook list and write.
+# 6b. Decision history. One row per decision, including superseded ones.
+#     Columns: date, decision, applies_to, rationale, status.
+#
+# Rationales are drawn from the dictionary rule rows above and from
+# Merging/Metadata/Harmonization/to_log/gvhd_outcome_source_inventory.md.
 # -----------------------------------------------------------------------------
 
-sheets <- c(list(README = readme), outcome_sheets)
+SUPERSEDED_LOCF <- "superseded by 2026-12-16 LOCF redefinition (commit 4f5b4bc)"
+
+decisions <- tibble::tribble(
+  ~date, ~decision, ~applies_to, ~rationale, ~status,
+
+  # ---- 2026-12-08: _ever severity framework -------------------------------
+  "2026-12-08",
+  "Severe = overall aGVHD grade II or higher OR any single organ stage 2 or higher.",
+  "any_severe_agvhd_ever and severe_<organ>_agvhd_ever; all nine studies.",
+  "Standard Glucksberg/IBMTR severity threshold used by every source study; keeps the pooled definition consistent with each cohort's own severe-vs-nonsevere split (SR6, SR7).",
+  "current",
+
+  "2026-12-08",
+  "DAmico severity uses the maximum organ stage across gut/skin/liver (no overall grade).",
+  "DAmico any_severe_agvhd_ever and severe_<organ>_agvhd_ever.",
+  "Table S2 records per-organ `+` marks and stages but no composite Glucksberg grade; all three organ stages are present for every patient, so a max-organ rule is complete without an NA risk (SR12).",
+  "current",
+
+  "2026-12-08",
+  "Orberg records GI involvement only; any_severe_agvhd_ever = severe_gut_agvhd_ever = 1 iff gut_gvhd_stage == 3 (pooled grades 2-4); skin and liver outcomes NA.",
+  "Orberg any_agvhd_ever, any_severe_agvhd_ever, any_gut_agvhd_ever, severe_gut_agvhd_ever (coded) and any_skin/liver _ever and severe_skin/liver _ever (NA).",
+  "Paper (Orberg 2024) defines severe GI-GvHD as grade 2-4 and reports only GI involvement in the source TSV; stage 1 and stage 3 are the only non-zero codes, carrying nonsevere vs severe exactly (SR8).",
+  "current",
+
+  "2026-12-08",
+  "Spindelboeck: every patient has any_agvhd_ever = any_severe_agvhd_ever = any_gut_agvhd_ever = severe_gut_agvhd_ever = 1.",
+  "Spindelboeck _ever outcomes for all 10 enrolled patients.",
+  "Supp. Table 1 records overall grade IV at first FMT and lower-GI stage 2-4 at first FMT for every patient; the study enrolled only steroid-refractory intestinal aGVHD (SR9).",
+  "current",
+
+  "2026-12-08",
+  "Ingham and Vallet organ _ever columns (any_gut/skin/liver and severe_gut/skin/liver) are NA; overall grade only.",
+  "Ingham and Vallet any_gut/skin/liver_ever and severe_gut/skin/liver_ever.",
+  "Both studies record registry Glucksberg grade without an organ breakdown; the source has no per-organ stage column (SR11).",
+  "current",
+
+  # ---- 2026-12-11 and 2026-12-16 strict "active on sample day" rules ------
+  "2026-12-11",
+  "Strict 'active on sample day' framing for _current: donor/control -> NA; pre-transplant (sample_day < 0) -> NA; missing day -> NA; ever == 0 -> 0; direct sample-level status; onset-day arithmetic 'before onset -> 0, on/after -> NA' (no resolution date would be inferred).",
+  "All eight _current outcomes, framing rule applied to every study.",
+  "Chosen to avoid imputing active disease past documented resolutions; produced many NAs on post-onset samples where the source gave no explicit resolution date.",
+  SUPERSEDED_LOCF,
+
+  "2026-12-16",
+  "Artacho: every post-transplant patient sample is 0 for all eight _current outcomes; pre-transplant samples stay NA.",
+  "Artacho all eight _current outcomes.",
+  "Artacho Results and Discussion state every sample was collected before GVHD development; strict reading made post-transplant patient samples a documented negative under the active-on-day framing.",
+  SUPERSEDED_LOCF,
+
+  "2026-12-16",
+  "Liu: all eight _current outcomes NA (every Liu sample is pre-conditioning).",
+  "Liu all eight _current outcomes.",
+  "The harmonizer sets sample_day_rel_transplant NA / timepoint = pre-conditioning for every Liu row; under the active-on-day framing pre-transplant samples were NA by rule 1.",
+  SUPERSEDED_LOCF,
+
+  "2026-12-16",
+  "Spindelboeck any_agvhd_current / any_gut_agvhd_current from hospital-discharge days: responders A/B/G/H samples on or before discharge day -> 1 (A +119, B +95, G +215, H +564 per Supp. Table 1), later -> NA; patients without a discharge day (C,D,E,F,I,J) -> 1 for every patient sample.",
+  "Spindelboeck any_agvhd_current and any_gut_agvhd_current.",
+  "Supp. Table 1 Clinical response column records 'discharged without GvHD symptoms' at specific post-transplant days for A, B, G, H; the discharge day was taken as the last day on which active aGVHD could be inferred.",
+  SUPERSEDED_LOCF,
+
+  "2026-12-16",
+  "Spindelboeck any_severe_agvhd_current / severe_gut_agvhd_current by clinical response: pre-FMT1 sample -> 1 (grade IV and lower-GI 2-4 at first FMT); post-FMT1 -> 1 for non-responders C/E/F/I/J (NC or n/a), NA for responders A/B/D/G/H (CR or PR).",
+  "Spindelboeck any_severe_agvhd_current and severe_gut_agvhd_current.",
+  "Supp. Table 1 severity is recorded only at first FMT; post-FMT severity for responders is not reported, so active-on-day could not be asserted; non-responders remained severe by paper narrative.",
+  SUPERSEDED_LOCF,
+
+  "2026-12-16",
+  "Orberg severity _current: Current_GVHD_Grade 0 -> 0; active (1 or 2) AND patient's GVHD_Grade is 1 -> 0 (grade-1 patient, nonsevere); active AND severe pool (GVHD_Grade 3) -> NA.",
+  "Orberg any_severe_agvhd_current and severe_gut_agvhd_current.",
+  "Within each patient Current_GVHD_Grade never changes across active samples; Munich codes only 0/2, Regensburg codes 1 only in grade-1 patients and 2 only in the severe pool; so it carries the patient's overall grade or an active flag, not sample-day severity. Expected counts: 197/38/34 (direct rule).",
+  SUPERSEDED_LOCF,
+
+  "2026-12-16",
+  "Jarosch: all eight _current outcomes NA while the authors' stool-to-run mapping is replaced by jarosch_stool_to_run_DUMMY.tsv.",
+  "Jarosch all eight _current outcomes.",
+  "The DUMMY mapping blocks any defensible sample-level claim about which stool sample belongs to which patient; no provisional values are to be computed.",
+  SUPERSEDED_LOCF,
+
+  # ---- 2026-12-16: LOCF redefinition --------------------------------------
+  "2026-12-16",
+  "_current redefined: 'on or after onset', carried forward from the onset day (last observation carried forward). It does NOT mean the GVHD is still active on the sample day.",
+  "All eight _current outcomes across all nine studies (SR13, SR14).",
+  "The strict active-on-day rule left many analytically useful post-onset samples as NA because no source gives a resolution date; the LOCF framing uses the information that IS recorded (onset day and severe-onset day) and keeps the _current columns comparable across studies while remaining explicit about what the sources support.",
+  "current",
+
+  "2026-12-16",
+  "'transplant' and 'pre-transplant' always refer to the allogeneic HSCT (day 0 of sample_day_rel_transplant); they never refer to fecal microbiota transplantation. In Spindelboeck, FMT samples (pre-FMT1, post-FMTn) are post-transplant; the only Spindelboeck samples before day 0 are FMT donor stools (donor rows).",
+  "Rule wording throughout _current and the Spindelboeck handling; SR15.",
+  "Spindelboeck is the only cohort where 'transplant' could be ambiguous between HSCT and FMT; naming the axis explicitly prevents FMT days from being read as transplant days.",
+  "current",
+
+  "2026-12-16",
+  "Pre-transplant patient samples (sample_day_rel_transplant < 0) are coded 0 for _current (not NA), because they are before onset by definition.",
+  "All eight any_<X>_current rules; severe parallels when severe_X_ever applies.",
+  "A pre-transplant sample cannot carry active GVHD, so 0 is a documented negative; keeping it 0 preserves the sample for pre/post comparisons that would otherwise lose it to NA.",
+  "current",
+
+  "2026-12-16",
+  "severe_<X>_current uses a dated sample-level grade where the source clearly gives one; otherwise it extrapolates the severe-onset day from the patient's severe_X_ever and X's onset day.",
+  "severe_<X>_current for all nine studies (SR14, SR16).",
+  "Few sources record stage per sample; extrapolation keeps severity codable for the patients whose severe_ever is 1 while dated grades (Spindelboeck onset stage and first-FMT grade; Jarosch biopsy grades when the real mapping exists) anchor the severe-onset day precisely where the source supports it.",
+  "current",
+
+  "2026-12-16",
+  "Orberg Current_GVHD_Grade does NOT qualify as a dated sample-level grade; samples where it is active before the patient's recorded onset day are listed in the conflicts tibble, not used to date severity.",
+  "Orberg any_severe_agvhd_current, severe_gut_agvhd_current, and the build's conflicts tibble (SR16).",
+  "Within each patient Current_GVHD_Grade is constant across active samples (Regensburg codes 1 only in grade-1 patients and 2 only in the severe pool; Munich codes only 0/2), so it reflects the patient's overall grade or an active flag, not severity on the sample day. The conflicts tibble preserves the 16 samples where it disagrees with the patient's onset day for audit.",
+  "current",
+
+  "2026-12-16",
+  "Spindelboeck first-FMT GVHD status is backfilled to every pre-FMT1 patient sample as a dated grade on that sample's day, then carried forward (LOCF) to every post-FMT1 sample.",
+  "Spindelboeck severe outcomes (any_severe_agvhd_current, severe_gut_agvhd_current; and for severe_skin/liver where onset grade provides a dated stage).",
+  "Supp. Table 1 gives overall grade IV at first FMT and lower-GI stage 2-4 at first FMT for every patient; FMT was given for refractory GVHD, so every patient sample is on or after GVHD onset (asserted). Backfilling and LOCF make the dated grade available for samples that have no explicit per-sample reading.",
+  "current",
+
+  "2026-12-16",
+  "The baseline analysis dataset will drop the _current columns later; _current is retained in the harmonized output for sensitivity analyses only.",
+  "Consumers of merged_metadata.tsv; the primary cohort builder.",
+  "The _current columns depend on a definition (LOCF from onset) that is useful but not what every downstream analysis will want; keeping them available but not primary separates temporal reasoning from the baseline comparisons.",
+  "current",
+
+  "2026-12-16",
+  "Spindelboeck any_skin_agvhd_current and any_liver_agvhd_current use the all-patient-samples-after-onset override (1 where the organ's _ever is 1, including NA-day samples).",
+  "any_skin_agvhd_current, any_liver_agvhd_current; Spindelboeck.",
+  "Every Spindelboeck patient sample was taken at or after the first FMT, which was given for steroid-refractory GVHD after onset. Under the previous standard-rule path, pre-FMT1 / NA-day samples of B/E/J (skin) and G/H (liver) were NA while their matching severe_<organ>_current values were 1 via dated-onset LOCF, breaking severe => any nesting (verification check 4, 44 rows: 20 skin + 24 liver). Extending the any_agvhd / any_gut override to skin / liver resolves the nesting.",
+  "current",
+
+  "2026-12-16",
+  "Jarosch _current stays NA for every sample (including patients whose _ever is 0) until the authors' stool-to-run mapping replaces jarosch_stool_to_run_DUMMY.tsv; this exception to the _ever = 0 => _current = 0 nesting rule is accepted.",
+  "All eight Jarosch _current outcomes.",
+  "No sample-level signal is defensible while the stool-to-run mapping is DUMMY, so computing _current = 0 for ever = 0 patients would imply a sample-to-patient linkage we do not actually have. Verification check 4 reports 48 nesting violations on this path (any_agvhd 8, any_severe 10, any_gut 11, severe_gut 19); accepted until the real mapping arrives.",
+  "current"
+)
+
+# -----------------------------------------------------------------------------
+# 7. Compile workbook list and write. Sheet order: README, Decisions, 16 outcomes.
+# -----------------------------------------------------------------------------
+
+sheets <- c(list(README = readme, Decisions = decisions), outcome_sheets)
 
 writexl::write_xlsx(sheets, OUT_XLSX)
 cat("wrote: ", OUT_XLSX, "\n", sep = "")
 
 # -----------------------------------------------------------------------------
-# 12. Verify by reading every sheet back with readxl.
+# 8. Verify by reading every sheet back with readxl.
 # -----------------------------------------------------------------------------
 
 sheet_names <- readxl::excel_sheets(OUT_XLSX)
-stopifnot(setequal(sheet_names, c("README", OUTCOMES)))
+expected_order <- c("README", "Decisions", OUTCOMES)
+stopifnot(identical(sheet_names, expected_order))
 for (snm in sheet_names) {
   back <- readxl::read_excel(OUT_XLSX, sheet = snm)
-  if (snm != "README") {
+  if (!snm %in% c("README", "Decisions")) {
     expected_rows <- 1L + length(STUDIES)  # ALL + 9 studies
     stopifnot(nrow(back) == expected_rows)
   }
 }
-cat("verified: ", length(sheet_names), " sheets read back with readxl\n", sep = "")
+stopifnot(nrow(readxl::read_excel(OUT_XLSX, sheet = "Decisions")) == nrow(decisions))
+cat("verified: ", length(sheet_names), " sheets read back with readxl",
+    " (order: README, Decisions, then 16 outcome sheets)\n", sep = "")
+
+cat("\n=== Decisions sheet ===\n")
+print(decisions, n = Inf, width = 10000)
 
 # -----------------------------------------------------------------------------
-# 13. Print README sheet and availability matrix.
+# 9. Munich truncation and severe-onset source summaries.
 # -----------------------------------------------------------------------------
 
-cat("\n=== README ===\n")
-print(readme, n = Inf)
+cat("\n=== Munich truncation count (Orberg MUC samples with day < 21 in patients onset_day == 21) ===\n")
+cat("  ", built$munich_truncation_count, "\n", sep = "")
 
-cat("\n=== Availability matrix (study x outcome) ===\n")
-avail <- map_dfr(OUTCOMES, function(oc) {
-  outcome_sheets[[oc]] %>%
-    filter(study != "ALL") %>%
-    transmute(study, outcome = oc, availability)
-})
-mat <- avail %>%
-  pivot_wider(names_from = outcome, values_from = availability) %>%
-  arrange(factor(study, levels = STUDIES))
-print(mat, n = Inf, width = 10000)
+cat("\n=== Severe-onset source counts (patients per study x severe outcome) ===\n")
+sos <- built$severe_onset_sources %>%
+  tidyr::pivot_longer(-c(study, person),
+                      names_to = c("outcome", ".value"),
+                      names_pattern = "(overall|gut|skin|liver)_(day|source)") %>%
+  group_by(study, outcome, source) %>% summarise(n = dplyr::n(), .groups = "drop") %>%
+  arrange(study, outcome, dplyr::desc(n))
+print(sos, n = Inf)
 
-# Collapsed view
-cat("\n=== Availability tally (counts of availability level per outcome) ===\n")
-tally <- avail %>%
-  group_by(outcome, availability) %>%
-  summarise(n = n(), .groups = "drop") %>%
-  pivot_wider(names_from = availability, values_from = n, values_fill = 0L) %>%
-  arrange(factor(outcome, levels = OUTCOMES))
-print(tally, n = Inf, width = 10000)
-
-# -----------------------------------------------------------------------------
-# 14. OPEN items.
-# -----------------------------------------------------------------------------
-
-open_rows <- map_dfr(OUTCOMES, function(oc) {
-  outcome_sheets[[oc]] %>%
-    filter(grepl("^OPEN", rule)) %>%
-    transmute(outcome = oc, study, rule_snippet = substr(rule, 1, 260))
-})
-
-cat("\n=== OPEN items (", nrow(open_rows), ") ===\n", sep = "")
-if (nrow(open_rows) > 0) {
-  for (i in seq_len(nrow(open_rows))) {
-    cat("- [", open_rows$outcome[i], " / ", open_rows$study[i], "] ",
-        open_rows$rule_snippet[i], "\n", sep = "")
-  }
-} else {
-  cat("(none)\n")
-}
-
-cat("\nSTOP: dictionary written. Outcome builder not implemented.\n")
+cat("\nSTOP: dictionary written.\n")
