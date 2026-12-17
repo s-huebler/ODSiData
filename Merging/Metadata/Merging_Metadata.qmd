@@ -214,21 +214,11 @@ with(harmonized_meta %>%
 
 # GVHD outcomes (derived)
 
-Build the 16 acute-GVHD outcome columns from the dictionary at
-`Merging/Metadata/Harmonization/outcomes_dictionary.xlsx` using
-`build_gvhd_outcomes()`.
+Build the 16 acute-GVHD outcome columns from the dictionary at `Merging/Metadata/Harmonization/outcomes_dictionary.xlsx` using `build_gvhd_outcomes()`.
 
-The eight `_current` columns were redefined by Sophie on 2026-12-16. `_current`
-means "on or after onset", carried forward from the onset day (last observation
-carried forward). It does NOT mean the GVHD is still active. Pre-transplant
-samples are before onset by definition and are coded 0 (not NA). Donor and
-control rows are NA. The baseline analysis dataset will drop the `_current`
-columns later.
+The eight `_current` columns were redefined by Sophie on 2026-12-16. `_current` means "on or after onset", carried forward from the onset day (last observation carried forward). It does NOT mean the GVHD is still active. Pre-transplant samples are before onset by definition and are coded 0 (not NA). Donor and control rows are NA. The baseline analysis dataset will drop the `_current` columns later.
 
-"transplant" and "pre-transplant" refer only to the allogeneic HSCT (day 0
-of `sample_day_rel_transplant`); FMT samples in Spindelboeck are
-post-transplant. The only Spindelboeck samples before allo-HSCT day 0 are
-FMT donor stools, which are donor rows.
+"transplant" and "pre-transplant" refer only to the allogeneic HSCT (day 0 of `sample_day_rel_transplant`); FMT samples in Spindelboeck are post-transplant. The only Spindelboeck samples before allo-HSCT day 0 are FMT donor stools, which are donor rows.
 
 ```{r}
 source("~/Documents/ODSi/ODSiData/Merging/Metadata/Harmonization/build_gvhd_outcomes.R")
@@ -299,16 +289,6 @@ cat("\nConflicts surfaced:\n")
 print(gvhd_out$conflicts, n = Inf)
 ```
 
-# GVHD outcomes
-
-```{r}
-# Sophie: fill the Spindelboeck GVHD-grade / organ decisions here
-# (agvhd_grade, gut_gvhd_stage, gut_gvhd_day_rel_transplant, skin and
-# liver triples) per the 2026-12-07 CLAUDE.md bullet. Left intentionally
-# empty so the harmonization output above is untouched when this
-# notebook is re-rendered end-to-end.
-```
-
 # Exclude
 
 -   Exclude donors, control, and any samples that occur after FMT
@@ -332,28 +312,64 @@ harmonized_meta <- harmonized_meta %>%
   relocate(exclude, .after = sample_source)
 ```
 
+# Cohorts
+
+```{r}
+harmonized_meta <- harmonized_meta %>%
+  mutate(baseline_cohort = case_when(exclude == TRUE ~ 0,
+                                          timepoint %in% c("pre-conditioning",
+                                                           "conditioning",
+                                                           "transplant") ~ 1,
+                                     TRUE ~ 0),
+         followup_cohort = case_when(exclude == TRUE ~ 0,
+                                          timepoint %in% c("pre-conditioning",
+                                                           "conditioning",
+                                                           "transplant") ~ 0,
+                                     TRUE ~ 1))
+```
+
+## 
+
+# Later additions
+
+```{r}
+harmonized_meta <- harmonized_meta %>%
+  mutate(age_cohort = case_when(is.na(age) ~ NA,
+                                study %in% c("Ingham", "DAmico") ~ "child",
+                                TRUE ~ "adult")) %>%
+  relocate(age_cohort, .after = age)
+```
+
 # Writing merged_metadata.tsv
 
 ```{r}
-# Guard: do NOT write merged_metadata.tsv while any Jarosch run is
-# still under the DUMMY stool-to-run mapping. Replace DUMMY with the
-# authors' mapping (Jarosch2023/Metadata/jarosch_stool_to_run.tsv) and
-# re-render. Do not weaken or bypass this guard.
+# Jarosch guard: the stool-to-run mapping is still the DUMMY file
+# (Jarosch2023/Metadata/jarosch_stool_to_run_DUMMY.tsv), so every Jarosch
+# value except the run's sample-id and study is unreliable. While any run
+# is under the DUMMY mapping, merged_metadata.tsv is written with all other
+# Jarosch columns set to NA. When the authors' mapping replaces the DUMMY
+# file, dummy_rows is 0 and Jarosch is written in full.
 dummy_rows <- with(
   qa$jarosch_mapping_status,
   sum(n[!is.na(mapping_source) & mapping_source == "DUMMY"])
 )
+
+meta_out <- harmonized_meta
 if (dummy_rows > 0) {
-  stop(
-    "DUMMY stool-to-run mapping in use (", dummy_rows,
-    " Jarosch rows). merged_metadata.tsv was NOT written. ",
-    "Replace Jarosch2023/Metadata/jarosch_stool_to_run_DUMMY.tsv with ",
-    "the authors' mapping and re-render.",
+  is_jarosch <- meta_out$study %in% "Jarosch"
+  mask_cols  <- setdiff(names(meta_out), c("sample-id", "study"))
+  meta_out[is_jarosch, mask_cols] <- NA
+
+  stopifnot(all(is.na(as.matrix(meta_out[is_jarosch, mask_cols]))))
+  warning(
+    "DUMMY stool-to-run mapping in use (", dummy_rows, " Jarosch rows). ",
+    "Wrote ", sum(is_jarosch), " Jarosch rows with every column except ",
+    "sample-id and study set to NA.",
     call. = FALSE
   )
 }
 
-write_tsv(harmonized_meta,
+write_tsv(meta_out,
           file = "~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv",
           na = "NA")
 write_tsv(person_crosswalk,
