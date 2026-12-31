@@ -26,11 +26,9 @@
 #     p <- plot_beta_correction("agvhd == 1", "bray", filtered_ps)
 #     p$before + p$after          # patchwork
 #
-# NOTE: every call runs the full DEBIAS-M round trip on the subset, which means
-# a Python fit and a rewrite of the CSVs in Correcting/DebiasM/. Two calls in a
-# row leave only the second call's intermediates on disk. That is harmless --
-# the manifest guard in debiasm.R keeps each run self-consistent -- but do not
-# expect the files in that folder to describe anything but the most recent call.
+# NOTE: every call runs a full DEBIAS-M fit on the subset. The CSV exchange with
+# Python happens in a temporary folder, so nothing is written to the repo and
+# saved corrections in Correcting/DebiasM/saved/ are never touched.
 # -----------------------------------------------------------------------------
 
 library(phyloseq)

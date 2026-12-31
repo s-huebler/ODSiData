@@ -6,12 +6,35 @@
 #
 #   ps_corrected <- debiasm_correct(filtered_ps)
 #
-# is the whole workflow. The three steps are also exported separately so the
-# Python step can be run by hand (or on CHPC) when debugging:
+# is the whole workflow. The CSV exchange happens in a temporary folder that is
+# deleted afterwards, so a plain call writes nothing to the repo. To keep a
+# result, name it, and load it by that name everywhere it is used:
 #
-#   export_for_debiasm(filtered_ps)
-#   # ... run run_debiasm.py however you like ...
-#   ps_corrected <- import_debiasm(filtered_ps)
+#   debiasm_correct(filtered_ps, save_as = "analytic_cohort")
+#   ps_corrected <- load_debiasm("analytic_cohort")
+#
+# That writes analytic_cohort.rds plus a readable analytic_cohort.txt record to
+# DEBIASM_SAVE_DIR, and refuses to replace an existing one unless
+# overwrite = TRUE. Pass the uncorrected object to load_debiasm() as well to
+# have it stop if the data have changed since the correction was saved:
+#
+#   ps_corrected <- load_debiasm("analytic_cohort", filtered_ps)
+#
+# log = TRUE fits the log-additive model (run_logdebiasm.py) instead of the
+# standard one (run_debiasm.py). Pass the same RAW counts either way; the CLR
+# transform happens in Python. The two return different scales:
+#
+#   log = FALSE  relative abundances, each sample sums to 1
+#   log = TRUE   corrected CLR values scaled per sample, many of them negative.
+#                Use Euclidean distance, not Bray-Curtis or UniFrac, and do not
+#                filter it with taxa_sums() > 0 or sample_sums() > 0
+#
+# The three steps are also available separately so the Python step can be run by
+# hand (or on CHPC). They need an explicit folder:
+#
+#   export_for_debiasm(filtered_ps, dir = "some/folder")
+#   # ... run run_debiasm.py or run_logdebiasm.py on that folder ...
+#   ps_corrected <- import_debiasm(filtered_ps, dir = "some/folder")
 #
 # -----------------------------------------------------------------------------
 # Why a subprocess and not reticulate: DEBIAS-M pulls in torch, and loading that
@@ -37,7 +60,9 @@
 
 library(phyloseq)
 
-DEBIASM_DIR <- path.expand("~/Documents/ODSi/ODSiData/Correcting/DebiasM")
+DEBIASM_SCRIPT   <- path.expand("~/Documents/ODSi/ODSiData/Functions/run_debiasm.py")
+DEBIASM_LOG_SCRIPT <- path.expand("~/Documents/ODSi/ODSiData/Functions/run_logdebiasm.py")
+DEBIASM_SAVE_DIR <- path.expand("~/Documents/ODSi/ODSiData/Correcting/DebiasM/saved")
 
 # -----------------------------------------------------------------------------
 # Internal helpers
@@ -93,7 +118,7 @@ find_conda <- function(conda = NULL) {
 # are non-zero in at least one sample of at least two studies, then drop samples
 # left with zero total counts.
 export_for_debiasm <- function(phylo_obj,
-                               dir = DEBIASM_DIR,
+                               dir,
                                outcome_col = "agvhd",
                                sample_id_col = "sample.id",
                                study_col = "study") {
@@ -139,15 +164,17 @@ export_for_debiasm <- function(phylo_obj,
   meta_path <- file.path(dir, "debiasm-meta.csv")
   debiasm_meta <- count_meta[sample_keep, , drop = FALSE]
   debiasm_meta <- debiasm_meta[, c(sample_id_col, study_col, outcome_col)]
-  names(debiasm_meta) <- c("sampleid", "study", "agvhd")
+  names(debiasm_meta) <- c("sampleid", "study", "outcome")
   write.csv(debiasm_meta, meta_path, row.names = FALSE)
 
   ## 6) Manifest -- the hash the import step will check against
   counts_md5 <- .md5(counts_path)
+  meta_md5   <- .md5(meta_path)
   .write_manifest(
     file.path(dir, "debiasm-export.txt"),
     list(counts_md5  = counts_md5,
-         meta_md5    = .md5(meta_path),
+         meta_md5    = meta_md5,
+         outcome_col = outcome_col,
          n_samples   = ncol(shared_count_matrix),
          n_taxa      = nrow(shared_count_matrix),
          exported_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"))
@@ -162,6 +189,7 @@ export_for_debiasm <- function(phylo_obj,
                  counts_path = counts_path,
                  meta_path = meta_path,
                  counts_md5 = counts_md5,
+                 meta_md5 = meta_md5,
                  n_samples = ncol(shared_count_matrix),
                  n_taxa = nrow(shared_count_matrix)))
 }
@@ -169,10 +197,12 @@ export_for_debiasm <- function(phylo_obj,
 # -----------------------------------------------------------------------------
 # 2) Run the Python step
 # -----------------------------------------------------------------------------
-run_debiasm_python <- function(dir = DEBIASM_DIR,
+run_debiasm_python <- function(dir,
                                env = "debiasm",
-                               script = file.path(dir, "run_debiasm.py"),
+                               log = FALSE,
+                               script = if (log) DEBIASM_LOG_SCRIPT else DEBIASM_SCRIPT,
                                conda = NULL,
+                               seed = 1234,
                                echo = TRUE) {
 
   if (!file.exists(script)) {
@@ -187,7 +217,8 @@ run_debiasm_python <- function(dir = DEBIASM_DIR,
 
   # Output is captured rather than streamed (no --no-capture-output) so that a
   # failure can be reported with the traceback attached.
-  args <- c("run", "-n", env, "python", script, dir)
+  args <- c("run", "-n", env, "python", shQuote(script), shQuote(path.expand(dir)),
+            "--seed", as.integer(seed))
   if (echo) message("Running: ", conda_bin, " ", paste(args, collapse = " "))
 
   output <- suppressWarnings(
@@ -199,7 +230,7 @@ run_debiasm_python <- function(dir = DEBIASM_DIR,
   if (echo && length(output) > 0) message(paste(output, collapse = "\n"))
 
   if (status != 0L) {
-    stop("run_debiasm.py failed (exit status ", status, ") in conda env '", env,
+    stop(basename(script), " failed (exit status ", status, ") in conda env '", env,
          "'.\n", paste(output, collapse = "\n"), call. = FALSE)
   }
 
@@ -212,7 +243,7 @@ run_debiasm_python <- function(dir = DEBIASM_DIR,
 # phylo_obj must be the SAME object that was exported -- the corrected table is
 # pruned back onto it by sample and taxa name.
 import_debiasm <- function(phylo_obj,
-                           dir = DEBIASM_DIR,
+                           dir,
                            check_manifest = TRUE,
                            check = TRUE) {
 
@@ -228,7 +259,7 @@ import_debiasm <- function(phylo_obj,
     run_manifest <- .read_manifest(file.path(dir, "debiasm-run.txt"))
     if (is.null(run_manifest) || is.na(run_manifest["counts_md5"])) {
       warning("No debiasm-run.txt found, so the corrected table cannot be tied ",
-              "to the counts that produced it. Re-run run_debiasm.py to write one, ",
+              "to the counts that produced it. Re-run the Python step to write one, ",
               "or pass check_manifest = FALSE.", call. = FALSE)
     } else if (!file.exists(counts_path)) {
       warning("debiasm-counts.csv is missing; skipping the staleness check.",
@@ -273,14 +304,129 @@ import_debiasm <- function(phylo_obj,
 }
 
 # -----------------------------------------------------------------------------
+# Saved corrections
+# -----------------------------------------------------------------------------
+.debiasm_paths <- function(name, save_dir) {
+  if (!is.character(name) || length(name) != 1 ||
+      !grepl("^[A-Za-z0-9][A-Za-z0-9_.-]*$", name)) {
+    stop("The name of a saved correction must be a single string of letters, ",
+         "digits, '_', '-' or '.', without a folder.", call. = FALSE)
+  }
+  name <- sub("\\.rds$", "", name)
+  list(rds    = file.path(save_dir, paste0(name, ".rds")),
+       record = file.path(save_dir, paste0(name, ".txt")))
+}
+
+# phylo_obj is optional. When given, it must be the UNCORRECTED object; it is
+# put through the same export filter and compared with what the saved correction
+# was fitted to. `...` goes to export_for_debiasm(); if the caller does not pass
+# outcome_col, the one recorded with the saved correction is used so the
+# comparison export selects the same outcome column it was fitted to. A caller
+# that does pass outcome_col gets theirs, which will then only match if it is
+# the same column as the saved one.
+load_debiasm <- function(name, phylo_obj = NULL, save_dir = DEBIASM_SAVE_DIR, ...) {
+  paths <- .debiasm_paths(name, save_dir)
+  if (!file.exists(paths$rds)) {
+    saved <- sub("\\.rds$", "", list.files(save_dir, pattern = "\\.rds$"))
+    stop("No saved correction at ", paths$rds, "\nAvailable: ",
+         if (length(saved) > 0) paste(saved, collapse = ", ") else "none",
+         call. = FALSE)
+  }
+
+  record <- .read_manifest(paths$record)
+  if (!is.null(record)) {
+    message(sprintf("Loaded '%s' (%s DEBIAS-M): %s samples x %s taxa, corrected %s\nOutcome: %s\nStudies: %s",
+                    name, record["method"], record["n_samples"], record["n_taxa"], record["run_at"],
+                    record["outcome_col"],
+                    gsub("|", ", ", record["studies"], fixed = TRUE)))
+  }
+
+  if (!is.null(phylo_obj)) {
+    if (is.null(record)) {
+      stop("No record at ", paths$record, ", so '", name,
+           "' cannot be compared with phylo_obj.", call. = FALSE)
+    }
+    tmp <- tempfile("debiasm-check-")
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    dots <- list(...)
+    if (!("outcome_col" %in% names(dots)) &&
+        !is.null(record["outcome_col"]) && !is.na(record["outcome_col"])) {
+      dots$outcome_col <- unname(record["outcome_col"])
+    }
+    now <- suppressMessages(do.call(export_for_debiasm,
+                                    c(list(phylo_obj, dir = tmp), dots)))
+    if (!identical(now$counts_md5, unname(record["counts_md5"])) ||
+        !identical(now$meta_md5, unname(record["meta_md5"]))) {
+      stop("Saved correction '", name, "' was fitted to different data than ",
+           "phylo_obj.\n",
+           "  saved    : ", record["n_samples"], " samples x ",
+           record["n_taxa"], " taxa\n",
+           "  phylo_obj: ", now$n_samples, " samples x ", now$n_taxa,
+           " taxa after filtering\n",
+           "Refit with debiasm_correct(..., save_as = \"", name,
+           "\", overwrite = TRUE).", call. = FALSE)
+    }
+  }
+
+  readRDS(paths$rds)
+}
+
+# -----------------------------------------------------------------------------
 # The whole round trip
 # -----------------------------------------------------------------------------
+# save_as    name to save the corrected object under; NULL (default) saves nothing
+# overwrite  allow save_as to replace an existing saved correction
+# seed       passed to run_debiasm.py; same data + same seed gives the same fit
+# log        FALSE runs run_debiasm.py, TRUE runs run_logdebiasm.py; see the top
+#            of this file for how the returned scales differ
+# dir        folder for the CSV exchange. NULL (default) uses a temporary folder
+#            that is deleted afterwards; pass a path to keep the CSVs
+# ...        passed to export_for_debiasm() (outcome_col, sample_id_col, study_col)
 debiasm_correct <- function(phylo_obj,
-                            dir = DEBIASM_DIR,
+                            save_as = NULL,
+                            overwrite = FALSE,
+                            seed = 1234,
+                            log = FALSE,
+                            dir = NULL,
+                            save_dir = DEBIASM_SAVE_DIR,
                             env = "debiasm",
                             conda = NULL,
                             ...) {
+
+  if (!isTRUE(log) && !isFALSE(log)) {
+    stop("log must be TRUE or FALSE.", call. = FALSE)
+  }
+
+  # Checked before the fit, so a name clash does not cost a run
+  if (!is.null(save_as)) {
+    paths <- .debiasm_paths(save_as, save_dir)
+    if (!overwrite && (file.exists(paths$rds) || file.exists(paths$record))) {
+      stop("A saved correction named '", save_as, "' already exists in ", save_dir,
+           ".\nChoose another name, or pass overwrite = TRUE to replace it.",
+           call. = FALSE)
+    }
+  }
+
+  if (is.null(dir)) {
+    dir <- tempfile("debiasm-")
+    on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  }
+
   export_for_debiasm(phylo_obj, dir = dir, ...)
-  run_debiasm_python(dir = dir, env = env, conda = conda)
-  import_debiasm(phylo_obj, dir = dir)
+  run_debiasm_python(dir = dir, env = env, conda = conda, seed = seed,
+                     log = log)
+  corrected <- import_debiasm(phylo_obj, dir = dir)
+
+  if (!is.null(save_as)) {
+    if (!dir.exists(save_dir)) dir.create(save_dir, recursive = TRUE)
+    saveRDS(corrected, paths$rds)
+    run_manifest    <- .read_manifest(file.path(dir, "debiasm-run.txt"))
+    export_manifest <- .read_manifest(file.path(dir, "debiasm-export.txt"))
+    record_values   <- c(as.list(run_manifest),
+                         list(outcome_col = unname(export_manifest["outcome_col"])))
+    .write_manifest(paths$record, record_values)
+    message("Saved to ", paths$rds)
+  }
+
+  corrected
 }
