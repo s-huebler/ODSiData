@@ -41,6 +41,16 @@ patient_fmts <- data.frame(
   FMT4 = c(77, NA,  NA, NA, NA,  NA, 173, 510, 55,  NA),
   FMT5 = c(89, NA,  NA, NA, NA,  NA, 182, 525, 65,  NA),
   FMT6 = c(100,NA,  NA, NA, NA,  NA,  NA,  NA, NA,  NA))
+
+# Approximate day of each patient's pre-treatment stool, relative to HSCT.
+# The deposit gives no day for samples taken before the first FMT, so these are
+# read off the paper's Fig. 1: the first point of the "observed species patient"
+# line (accuracy about +/- 2 days; added 2026-12-31). Fig. 1 draws patient I 14
+# days early, the same offset corrected in patient_fmts above, so I is read as
+# day 6 and shifted +14 to day 20.
+patient_pretreatment <- data.frame(
+  Patient          = c("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"),
+  pretreatment_day = c(27, 45, 75, 31, 40, 130, 137, 468, 6 + 14, 72))
 ```
 
 # Samples
@@ -63,6 +73,7 @@ spindelboek_samples <- spindelboek_samples_raw %>%
   transform(Sample_suffix = as.numeric(Sample_suffix))%>%
  arrange(case, as.numeric(Sample_suffix)) %>%
   left_join(patient_fmts, by = c("case" = "Case")) %>%
+  left_join(patient_pretreatment, by = "Patient") %>%
   mutate(
     # Correction: K4389-26 and K4389-27 (case 2, title "aGvHD_donor-FMT1") are
     # typed "patient" in the ENA deposit but are FMT donor stool. Every title
@@ -101,10 +112,20 @@ spindelboek_samples <- spindelboek_samples_raw %>%
       
       # Fallback for unexpected formats
       TRUE ~ NA_character_
+    ),
+    # Approximate day for the samples taken before the first FMT, whose Time is
+    # only an upper bound ("<N"). Pre-treatment: read off Fig. 1. Pre-FMT1: the
+    # day of the first FMT (Fig. 1 puts these within ~2 days of it). NA for
+    # everything else, including pre-FMT2 and later, which are excluded.
+    Time_approx = case_when(
+      sample_type == "donor" ~ NA_real_,
+      str_detect(sample_title, "pre-treatment") ~ pretreatment_day,
+      str_detect(sample_title, "pre-FMT1") ~ FMT1,
+      TRUE ~ NA_real_
     )
   ) %>%
   ungroup()%>%
-  select(Run, case, Patient, sample_type, sample_alias, sample_title, fmt_cycle, fmt_cycle_day, Time)
+  select(Run, case, Patient, sample_type, sample_alias, sample_title, fmt_cycle, fmt_cycle_day, Time, Time_approx)
 
 ```
 

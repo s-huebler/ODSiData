@@ -1,0 +1,17 @@
+---
+title: "Jarosch_Mappings"
+format: html
+editor: visual
+---
+
+# Overlap
+
+-   The runs labelled SJ16S from the orberg data (PRJEB53547) match exactly the jarosh data (PRJEB60178).
+
+-   Orberg has 2 cohorts (munich and resenberg)
+
+-   Jarosh all came from resenberg
+
+    -   Evidence from manuscript (**Key resources table, Biological samples:** "Biopsies from aHSCT patients" are listed as coming from the University Hospital of Regensburg (Prof. Ernst Holler)
+
+# 

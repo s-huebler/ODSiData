@@ -38,3 +38,9 @@ archive-claim-network/**/*.pdf
 
 # LaTeX build logs in the manuscript folder (never synced to Overleaf)
 manuscript/*.log
+
+# Saved DEBIAS-M corrections (written by debiasm_correct(save_as = ...))
+/Correcting/DebiasM/saved/
+
+# ENA run report for PRJEB53547 (read by Orberg2024/Jarosch_Orberg_Mapping.qmd)
+/Orberg2024/Metadata/Raw_metadata/filereport_read_run_PRJEB53547.tsv
