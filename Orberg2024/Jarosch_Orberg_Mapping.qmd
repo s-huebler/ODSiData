@@ -1,0 +1,180 @@
+---
+title: "Jarosch_Mappings"
+format: html
+editor: visual
+---
+
+# Overlap
+
+-   The runs labelled SJ16S from the orberg data (PRJEB53547) match exactly the jarosh data (PRJEB60178).
+
+-   Orberg has 2 cohorts (munich and resenberg)
+
+-   Jarosh all came from resenberg
+
+    -   Evidence from manuscript (**Key resources table, Biological samples:** "Biopsies from aHSCT patients" are listed as coming from the University Hospital of Regensburg (Prof. Ernst Holler)
+
+# Read
+
+The Orberg file is the ENA run report for PRJEB53547 with `sample_title`, `library_layout` and `submitted_aspera`. `Metadata/Raw_metadata/meta_samples.csv` is not a substitute: it is the SRA run table for the 570 16S and ITS runs only, with no virome or shotgun runs and no `sample_title` (the M-/R- codes).
+
+```{r}
+library(tidyverse)
+
+repo_dir    <- "~/Documents/ODSi/ODSiData"
+orberg_raw  <- file.path(repo_dir, "Orberg2024", "Metadata", "Raw_metadata")
+jarosch_raw <- file.path(repo_dir, "Jarosch2023", "Metadata", "Raw_metadata")
+
+orberg_runs <- read_tsv(file.path(orberg_raw, "filereport_read_run_PRJEB53547.tsv"),
+                        show_col_types = FALSE, name_repair = "minimal")
+jarosch_runs <- read_csv(file.path(jarosch_raw, "meta_samples.csv"),
+                         show_col_types = FALSE, name_repair = "minimal")
+jarosch_clinical <- read_csv(file.path(jarosch_raw, "meta_clinical.csv"),
+                             show_col_types = FALSE, name_repair = "minimal")
+
+stopifnot(nrow(orberg_runs) == 746, !anyDuplicated(orberg_runs$run_accession),
+          nrow(jarosch_runs) == 53, nrow(jarosch_clinical) == 83)
+```
+
+Assay from the deposit naming. MOWSM runs are the shotgun metagenomes (files SSM01 to SSM41); the paired-end Illumina runs are the virome.
+
+```{r}
+orberg_runs <- orberg_runs %>%
+  mutate(
+    assay = case_when(
+      str_detect(sample_alias, "^(MO|SJ)16S_") ~ "16S",
+      str_detect(sample_alias, "^MOITS_")      ~ "ITS",
+      str_detect(sample_alias, "^MOWSM_")      ~ "shotgun",
+      library_layout == "PAIRED"               ~ "virome",
+      TRUE                                     ~ NA_character_
+    ),
+    # Submitted file name, e.g. D20210829T0830BC041V1V3.fastq.gz: Ion chip run + barcode
+    submitted_file  = str_remove(basename(str_extract(submitted_aspera, "^[^;]+")), "\\.f(ast)?q\\.gz$"),
+    sequencing_run  = str_match(submitted_file, "^D(\\d{8}T\\d{4})BC")[, 2],
+    barcode         = as.integer(str_match(submitted_file, "^D\\d{8}T\\d{4}BC(\\d+)")[, 2])
+  )
+
+count(orberg_runs, assay)   # 16S 323, ITS 247, shotgun 41, virome 135
+stopifnot(!anyNA(orberg_runs$assay))
+```
+
+# Separate
+
+```{r}
+orberg_16s <- orberg_runs %>%
+  filter(assay == "16S") %>%
+  mutate(
+    deposit      = str_extract(sample_alias, "^(MO|SJ)"),
+    alias_number = str_remove(sample_alias, "^[^_]*_"),
+    title_parts  = str_match(sample_title, "^([MR])-([A-Z]{2})-(\\d+)$"),
+    cohort = case_when(
+      deposit == "MO" & title_parts[, 2] == "M" ~ "Munich",
+      deposit == "MO" & title_parts[, 2] == "R" ~ "Regensburg",
+      deposit == "SJ"                           ~ "Regensburg_followup"
+    ),
+    hospital       = case_when(cohort == "Munich" ~ "Munich",
+                               cohort == "Regensburg" ~ "Regensburg"),  # NA for SJ
+    patient_code   = if_else(deposit == "MO", title_parts[, 3], NA_character_),
+    patient_sample = if_else(deposit == "MO", as.integer(title_parts[, 4]), NA_integer_)
+  ) %>%
+  select(run_accession, deposit, cohort, alias_number, sample_title, hospital,
+         patient_code, patient_sample, sequencing_run, barcode)
+
+# Every MO title must parse as M/R-XX-n
+stopifnot(!anyNA(orberg_16s$cohort),
+          !anyNA(orberg_16s$patient_code[orberg_16s$deposit == "MO"]))
+count(orberg_16s, cohort)   # Munich 102, Regensburg 167, Regensburg_followup 54
+
+munich_16s              <- filter(orberg_16s, cohort == "Munich")
+regensburg_16s          <- filter(orberg_16s, cohort == "Regensburg")
+regensburg_followup_16s <- filter(orberg_16s, cohort == "Regensburg_followup")
+```
+
+SJ titles come in two formats: numeric lab IDs (R000000616) and letter code + number (AAX11, BDW4_5).
+
+```{r}
+regensburg_followup_16s <- regensburg_followup_16s %>%
+  mutate(
+    sj_title_format = if_else(str_detect(sample_title, "^R\\d{9}$"), "numeric", "letter_code"),
+    sj_parts        = str_match(sample_title, "^([A-Z]+)(\\d+)(?:_(\\d+))?$"),
+    biobank_prefix  = if_else(sj_title_format == "letter_code", sj_parts[, 2], NA_character_),
+    biobank_number  = if_else(sj_title_format == "letter_code", sj_parts[, 3], NA_character_),
+    biobank_suffix  = if_else(sj_title_format == "letter_code", sj_parts[, 4], NA_character_)
+  ) %>%
+  select(-sj_parts)%>%
+  mutate(sample_title_number = if_else(
+    grepl("^R[0-9]+$", sample_title),
+    sub("^R00000", "", sample_title),
+    NA_character_
+  ))%>%
+  relocate(sample_title_number, .after = sample_title)%>%
+  mutate(sample_title_number2 = case_when(
+    sj_title_format == "numeric" ~ substr(sample_title_number, 1, 2),
+    sj_title_format == "letter_code" ~ substr(sample_title, 1, 2)))%>%
+  relocate(sample_title_number2, .after = sample_title_number)
+
+count(regensburg_followup_16s, sj_title_format)   # numeric 40, letter_code 14
+
+stopifnot(all(
+  regensburg_followup_16s$sample_title %in% jarosch_runs$`Library Name` |
+  regensburg_followup_16s$sample_title == "R000000068"   # empty run, not in Jarosch
+))
+```
+
+```{r}
+jarosch_16S <- jarosch_clinical %>%
+  filter(`16S data` == "yes")
+```
+
+# Map using virome
+
+Regensburg virome runs carry a biobank-style code in `sample_alias` (letter prefix + number, e.g. AWG6) and the Orberg code in `sample_title` (R-AA-6). Munich virome aliases use another scheme (G01M_8349) and are left out. One title is written without its second hyphen (R-AH1), so the title pattern allows optional hyphens.
+
+```{r}
+virome_reg <- orberg_runs %>%
+  filter(assay == "virome", str_detect(sample_alias, "^[A-Z]+\\d+$")) %>%
+  mutate(
+    biobank_prefix = str_match(sample_alias, "^([A-Z]+)(\\d+)$")[, 2],
+    biobank_number = as.integer(str_match(sample_alias, "^([A-Z]+)(\\d+)$")[, 3]),
+    patient_code   = str_match(sample_title, "^R-?([A-Z]{2})-?(\\d+)$")[, 2],
+    patient_sample = as.integer(str_match(sample_title, "^R-?([A-Z]{2})-?(\\d+)$")[, 3])
+  ) %>%
+  select(run_accession, sample_alias, sample_title, biobank_prefix, biobank_number,
+         patient_code, patient_sample)
+
+stopifnot(nrow(virome_reg) == 79, !anyNA(virome_reg$patient_code))
+
+# Prefix -> Orberg patient must be one-to-one
+prefix_to_patient <- virome_reg %>% distinct(biobank_prefix, patient_code)
+stopifnot(!anyDuplicated(prefix_to_patient$biobank_prefix),
+          !anyDuplicated(prefix_to_patient$patient_code))
+prefix_to_patient   # 31 prefixes, 31 patients
+
+# Biobank number vs Orberg sample index (69 of 79 agree; the rest are Orberg samples 6-7)
+virome_reg %>% count(same_number = biobank_number == patient_sample)
+virome_reg %>% filter(biobank_number != patient_sample)
+
+# Do any SJ letter codes belong to a patient seen in the virome map?
+regensburg_followup_16s %>%
+  filter(sj_title_format == "letter_code") %>%
+  left_join(prefix_to_patient, by = "biobank_prefix", suffix = c("", "_virome")) %>%
+  select(run_accession, sample_title, biobank_prefix, biobank_number, patient_code_virome)%>%
+  View()
+```
+
+```{r}
+collisions <- regensburg_followup_16s %>%
+  select(sj_run = run_accession, sj_alias = alias_number, sj_title = sample_title,
+         sequencing_run, barcode) %>%
+  inner_join(
+    orberg_16s %>%
+      filter(deposit == "MO") %>%
+      select(mo_run = run_accession, mo_title = sample_title, cohort,
+             patient_code, patient_sample, sequencing_run, barcode),
+    by = c("sequencing_run", "barcode")
+  ) %>%
+  arrange(sequencing_run, barcode)
+
+collisions          # expect 6 rows, all Regensburg
+nrow(collisions)
+```
