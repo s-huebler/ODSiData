@@ -1,0 +1,240 @@
+---
+title: "Visualizing batch correction"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+editor: visual
+---
+
+Beta diversity before and after DEBIAS-M, for each analytic sub-cohort and each outcome chosen for it.
+
+Each pair of plots uses the same samples and the same taxa (those DEBIAS-M keeps, found in at least two studies), both as relative abundances, so the correction is the only difference between the panels. Color is study and point shape is the outcome. Samples with no recorded outcome are drawn as "Unknown"; they are corrected but do not inform the outcome part of the fit.
+
+Every fit is saved in its own folder, `Correcting/DebiasM/saved/[Cohort]/[objective]/[outcome]/`:
+
+-   `corrected.rds`: corrected phyloseq object (relative abundances)
+-   `corrected.txt`: record of the fit (outcome, seed, studies, date, data fingerprints)
+-   `before_after.png`: the pair of plots
+
+A saved fit is reused on the next render. If the cohort data have changed since it was saved, the render stops with an error; set `refit <- TRUE` to replace the saved fits.
+
+# Setup
+
+```{r}
+#| label: libraries
+#| message: false
+#| warning: false
+library(phyloseq)
+library(tidyverse)
+
+source("~/Documents/ODSi/ODSiData/Functions/check_phyloseq.R")
+source("~/Documents/ODSi/ODSiData/Functions/study_colors.R")
+source("~/Documents/ODSi/ODSiData/Functions/beta_pipe.R")
+source("~/Documents/ODSi/ODSiData/Functions/debiasm.R")
+```
+
+## Settings
+
+```{r}
+#| label: settings
+objective  <- "Original_Objective"  # folder name for the objective function in use
+ord_method <- "bray"            # "wunifrac", "unifrac" or "bray"
+refit      <- FALSE                 # TRUE refits and replaces every saved fit
+seed       <- 9134
+
+cohort_dir <- "~/Documents/ODSi/ODSiData/AnalyticCohort"
+save_root  <- "~/Documents/ODSi/ODSiData/Correcting/DebiasM/saved"
+```
+
+## Helpers
+
+```{r}
+#| label: helpers
+
+# Samples per study at each outcome value. Stops on anything DEBIAS-M cannot use
+# as a two-class outcome.
+outcome_table <- function(ps, outcome) {
+  sd <- data.frame(sample_data(ps))
+  if (!outcome %in% names(sd)) {
+    stop("'", outcome, "' is not a column of sample_data().", call. = FALSE)
+  }
+  value <- as.character(sd[[outcome]])
+  if (!setequal(unique(na.omit(value)), c("0", "1"))) {
+    stop("'", outcome, "' must contain both 0 and 1 and nothing else except NA; found: ",
+         paste(sort(unique(na.omit(value))), collapse = ", "), call. = FALSE)
+  }
+  tibble(study = sd$study,
+         value = factor(coalesce(value, "missing"), levels = c("0", "1", "missing"))) %>%
+    count(study, value, .drop = FALSE) %>%
+    pivot_wider(names_from = value, values_from = n, values_fill = 0L)
+}
+
+# Load the saved fit if there is one, otherwise fit and save.
+get_corrected <- function(ps, outcome, dir) {
+  if (!refit && file.exists(file.path(dir, "corrected.rds"))) {
+    return(load_debiasm("corrected", ps, save_dir = dir))
+  }
+  debiasm_correct(ps, outcome_col = outcome, seed = seed,
+                  save_as = "corrected", save_dir = dir, overwrite = refit)
+}
+
+# beta_pipe() fixes both axes at -0.6 to 0.6 and drops points outside them. The
+# only trace is a ggplot warning, so catch it and return the count.
+run_beta_pipe <- function(ps, title, outcome) {
+  n_dropped <- 0
+  set.seed(seed)
+  plot <- withCallingHandlers(
+    beta_pipe(ps, ord_method = ord_method, norm_method = "identity",
+              title_str = title, label_corner = "tl",
+              shape_var = outcome, shape_name = "Outcome"),
+    warning = function(w) {
+      msg <- conditionMessage(w)
+      if (grepl("^Removed [0-9]+ row.*geom_point", msg)) {
+        n_dropped <<- max(n_dropped, as.integer(sub("^Removed ([0-9]+) row.*", "\\1", msg)))
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  list(plot = plot, n_dropped = n_dropped)
+}
+
+draw_pair <- function(before, after) {
+  grid::grid.newpage()
+  grid::pushViewport(grid::viewport(x = 0.25, width = 0.49, height = 0.97))
+  grid::grid.draw(before)
+  grid::popViewport()
+  grid::pushViewport(grid::viewport(x = 0.75, width = 0.49, height = 0.97))
+  grid::grid.draw(after)
+  grid::popViewport()
+}
+
+# One sub-cohort, all of its outcomes. Call from a chunk with results: asis.
+visualize_cohort <- function(cohort, ps, outcomes) {
+  for (outcome in outcomes) {
+    cat("\n\n## ", cohort, ": ", outcome, "\n\n", sep = "")
+    counts <- outcome_table(ps, outcome)
+    print(knitr::kable(counts, caption = "Samples per study by outcome value"))
+
+    dir <- file.path(path.expand(save_root), cohort, objective, outcome)
+
+    # capture.output() keeps console printing out of the report
+    invisible(capture.output({
+      corrected <- get_corrected(ps, outcome, dir)
+
+      # Same samples and taxa as the corrected object, as relative abundances
+      uncorrected <- prune_samples(sample_names(corrected), ps)
+      uncorrected <- prune_taxa(taxa_names(corrected), uncorrected)
+      reads_kept  <- sample_sums(uncorrected) / sample_sums(ps)[sample_names(uncorrected)]
+      uncorrected <- transform_sample_counts(uncorrected, function(x) x / sum(x))
+
+      before <- run_beta_pipe(uncorrected, paste0(cohort, ", uncorrected"), outcome)
+      after  <- run_beta_pipe(corrected, paste0(cohort, ", DEBIAS-M on ", outcome), outcome)
+    }))
+
+    cat("\n\n", nsamples(corrected), " of ", nsamples(ps), " samples and ",
+        ntaxa(corrected), " of ", ntaxa(ps), " taxa kept. ",
+        sum(reads_kept < 0.5), " samples lost more than half of their reads when taxa ",
+        "found in only one study were dropped. Points outside the plot limits: ",
+        before$n_dropped, " before, ", after$n_dropped, " after.\n\n", sep = "")
+
+    draw_pair(before$plot, after$plot)
+    cat("\n\n")
+
+    grDevices::png(file.path(dir, "before_after.png"),
+                   width = 16, height = 8, units = "in", res = 200)
+    draw_pair(before$plot, after$plot)
+    grDevices::dev.off()
+  }
+}
+```
+
+## Load sub-cohorts
+
+```{r}
+#| label: load-cohorts
+load(file.path(cohort_dir, "baseline_ps.RData"))
+load(file.path(cohort_dir, "full_fu_ps.RData"))
+load(file.path(cohort_dir, "early_fu_ps.RData"))
+load(file.path(cohort_dir, "trans_to_engraftment_ps.RData"))
+```
+
+# Baseline
+
+Pre-conditioning, conditioning and transplant samples.
+
+```{r}
+#| label: baseline-outcomes
+baseline_outcomes <- c("any_agvhd_ever", "any_gut_agvhd_ever", "any_severe_agvhd_ever", "severe_gut_agvhd_ever")
+```
+
+```{r}
+#| label: baseline-plots
+#| results: asis
+#| message: false
+#| fig-width: 16
+#| fig-height: 8
+visualize_cohort("Baseline", baseline_ps, baseline_outcomes)
+```
+
+# Full follow-up
+
+Pre-engraftment, engraftment and follow-up samples.
+
+```{r}
+#| label: full-fu-outcomes
+full_fu_outcomes <- c("any_agvhd_ever", "any_gut_agvhd_ever", "any_severe_agvhd_ever", "severe_gut_agvhd_ever",
+                      "any_agvhd_current", "any_gut_agvhd_current", 
+                      "any_severe_agvhd_current", "severe_gut_agvhd_current")
+```
+
+```{r}
+#| label: full-fu-plots
+#| results: asis
+#| message: false
+#| fig-width: 16
+#| fig-height: 8
+visualize_cohort("Full_FU", full_fu_ps, full_fu_outcomes)
+```
+
+# Early follow-up
+
+Pre-engraftment and engraftment samples.
+
+```{r}
+#| label: early-fu-outcomes
+early_fu_outcomes <- c("any_agvhd_ever", "any_gut_agvhd_ever", "any_severe_agvhd_ever", "severe_gut_agvhd_ever",
+                      "any_agvhd_current", "any_gut_agvhd_current", 
+                      "any_severe_agvhd_current", "severe_gut_agvhd_current")
+```
+
+```{r}
+#| label: early-fu-plots
+#| results: asis
+#| message: false
+#| fig-width: 16
+#| fig-height: 8
+visualize_cohort("Early_FU", early_fu_ps, early_fu_outcomes)
+```
+
+# Transplant to engraftment
+
+Transplant, pre-engraftment and engraftment samples.
+
+```{r}
+#| label: trans-to-engraftment-outcomes
+trans_to_engraftment_outcomes <- c("any_agvhd_ever", "any_gut_agvhd_ever", 
+                                   "any_severe_agvhd_ever", "severe_gut_agvhd_ever",
+                                   "any_agvhd_current", "any_gut_agvhd_current", 
+                                   "any_severe_agvhd_current", "severe_gut_agvhd_current")
+```
+
+```{r}
+#| label: trans-to-engraftment-plots
+#| results: asis
+#| message: false
+#| fig-width: 16
+#| fig-height: 8
+visualize_cohort("Trans_to_Engraftment", trans_to_engraftment_ps, trans_to_engraftment_outcomes)
+```
