@@ -1,0 +1,326 @@
+---
+title: "MaAsLin 3 with person nested in study"
+format: html
+editor: visual
+---
+
+Mixed-model alternative to `MMUPHin.qmd`. Same analytic sample and the same per-rank filtering (the setup chunks below are copied from `MMUPHin.qmd`, keep them in sync). Instead of batch correction followed by per-study fits pooled by random-effects meta-analysis, one MaAsLin 3 model is fit per feature on the pooled raw counts, with random intercepts for study and for person within study.
+
+# Load scripts and data
+
+```{r}
+library(phyloseq)
+library(qiime2R)
+library(biomformat)
+library(readr)
+library(tidyverse)
+library(ape)
+library(Biostrings)
+library(sva)
+library(vegan)
+library(ggExtra)
+```
+
+```{r}
+source("~/Documents/ODSi/ODSiData/Functions/check_phyloseq.R")
+source("~/Documents/ODSi/ODSiData/Functions/beta_pipe.R")
+source("~/Documents/ODSi/ODSiData/Functions/parse_taxonomy.R")
+source("~/Documents/ODSi/ODSiData/Functions/filter_by_prevalence.R")
+source("~/Documents/ODSi/ODSiData/Functions/plot_rarefaction_curves.R")
+source("~/Documents/ODSi/ODSiData/Functions/debiasm.R")
+source("~/Documents/ODSi/ODSiData/Functions/build_phyloseq.R")
+source("~/Documents/ODSi/ODSiData/Functions/plot_beta_correction.R")
+source("~/Documents/ODSi/ODSiData/Functions/suppress_all.R")
+source("~/Documents/ODSi/ODSiData/Functions/agglomerate_rank.R")
+source("~/Documents/ODSi/ODSiData/Functions/persistence_tree.R")
+```
+
+```{r}
+ps <- build_phyloseq("~/Documents/ODSi/ODSiData/Merging/Samples/full_cohort",
+                     prefix   = "merged-",
+                     meta_tsv = "~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv")
+```
+
+# Choosing subsamples
+
+-   Filter for ASV which appear in more than 10% of samples and in at least 2 studies
+
+    ```{r}
+    ps_01 <- filter_by_prevalence(0.1, ps)
+
+    otu_mat <- as(otu_table(ps_01), "matrix")
+    if (taxa_are_rows(ps_01)) otu_mat <- t(otu_mat)
+
+    study <- as.character(sample_data(ps_01)$study)
+
+    n_studies_per_asv <- apply(otu_mat > 0, 2, function(present){
+      sum(tapply(present, study, any))
+    })
+
+    ps_02 <- prune_taxa(names(n_studies_per_asv)[n_studies_per_asv>=2], ps_01)
+    ```
+
+-   Filter for when agvhd is a known outcome
+
+    ```{r}
+    ps_03 <- subset_samples(ps_02, agvhd %in% c(0,1))
+    ```
+
+-   Choose all timepoints pre-graftment
+
+    ```{r}
+    # ps_04 <- subset_samples(ps_03, timepoint %in% c("pre-conditioning", "transplant", "pre-engraftment", "conditioning"))
+    ```
+
+-   Clean
+
+    ```{r}
+    ps_filtered <- prune_taxa(taxa_sums(ps_03)>0, ps_03)
+    ```
+
+## Agglomerate to higher taxonomic ranks
+
+Each rank is collapsed from the full unfiltered table `ps` and then put through the same filters as the ASV table. Collapsing `ps_filtered` instead would undercount every genus by the reads of its rare ASVs that the prevalence filter removed. A parent taxon is always at least as prevalent (and present in at least as many studies) as any of its members, so every ASV in `ps_filtered` keeps its genus, family, and so on through filtering, and the lineage join further down never hits a missing parent. Samples are restricted to those in `ps_filtered` so every rank is modeled on the identical analytic sample set.
+
+```{r}
+# Same steps as the bullets above, as a function so they can be applied per rank
+analytic_filter <- function(x, keep_samples = NULL) {
+  x <- filter_by_prevalence(0.1, x)
+
+  m <- as(otu_table(x), "matrix")
+  if (taxa_are_rows(x)) m <- t(m)
+  st   <- as.character(sample_data(x)$study)
+  n_st <- apply(m > 0, 2, function(p) sum(tapply(p, st, any)))
+  x <- prune_taxa(names(n_st)[n_st >= 2], x)
+
+  x <- subset_samples(x, agvhd %in% c(0, 1))
+  x <- subset_samples(x, timepoint %in% c("pre-conditioning", "transplant",
+                                          "pre-engraftment", "conditioning"))
+  if (!is.null(keep_samples))
+    x <- prune_samples(intersect(sample_names(x), keep_samples), x)
+  prune_taxa(taxa_sums(x) > 0, x)
+}
+
+# Drift guard: the function must reproduce the ASV-level filtering exactly
+stopifnot(setequal(taxa_names(analytic_filter(ps)), taxa_names(ps_filtered)))
+
+ranks_to_test <- c("Species", "Genus", "Family", "Order", "Class", "Phylum")
+rank_levels   <- c("ASV", ranks_to_test)
+
+ps_by_rank <- c(
+  list(ASV = ps_filtered),
+  lapply(setNames(ranks_to_test, ranks_to_test), function(r)
+    analytic_filter(agglomerate_rank(ps, r),
+                    keep_samples = sample_names(ps_filtered)))
+)
+
+# ASV -> taxon label at every rank (labels match taxa_names(ps_by_rank[[r]]))
+lineage <- lineage_labels(ps_filtered, ranks_to_test)
+
+sapply(ps_by_rank, ntaxa)
+sapply(ps_by_rank, nsamples)
+```
+
+```{r}
+# Read depth per sample, from the full unfiltered table, before `ps` is removed.
+# MaAsLin 3's real-data analyses adjust for read depth because deeper sequencing
+# detects more taxa, which biases the prevalence model.
+read_depth <- sample_sums(ps)[sample_names(ps_filtered)]
+```
+
+```{r}
+rm(ps, ps_01, ps_02, ps_03, ps_04)
+gc()
+```
+
+```{r}
+ps_filtered
+```
+
+# MaAsLin 3
+
+## Setup
+
+```{r}
+library(maaslin3)
+packageVersion("maaslin3")
+```
+
+## Is there enough repetition for a person random effect?
+
+```{r}
+meta0 <- as(sample_data(ps_filtered), "data.frame")
+
+# Person IDs carry the study prefix (e.g. "Artacho_059"), so each person sits in
+# exactly one study. Under that coding (1 | study/person) is identical to
+# (1 | study) + (1 | person); the second form is used below because it avoids
+# the study:person interaction term in MaAsLin 3's formula checks.
+stopifnot(all(tapply(meta0$study, meta0$person, dplyr::n_distinct) == 1))
+
+meta0 %>%
+  count(study, person, name = "n") %>%
+  group_by(study) %>%
+  summarise(persons        = n(),
+            samples        = sum(n),
+            persons_repeat = sum(n > 1),
+            max_per_person = max(n),
+            .groups = "drop")
+
+# aGVHD is a person-level outcome: it must not vary within a person
+stopifnot(all(tapply(meta0$agvhd, meta0$person, dplyr::n_distinct) == 1))
+```
+
+## Model specification
+
+```{r}
+# "nested":      ~ agvhd + covariates + (1 | study) + (1 | person)   (person within study)
+# "fixed_study": ~ agvhd + study + covariates + (1 | person)          (sensitivity check)
+re_spec          <- "nested"
+adjust_depth     <- TRUE    # log10 read depth as a fixed covariate
+adjust_timepoint <- FALSE   # pre-engraftment timepoint bin as a fixed covariate
+
+fixed_terms <- c("agvhd",
+                 if (re_spec == "fixed_study") "study",
+                 if (adjust_depth) "log_depth",
+                 if (adjust_timepoint) "timepoint")
+random_terms <- c(if (re_spec == "nested") "(1 | study)", "(1 | person)")
+
+m3_formula <- paste("~", paste(c(fixed_terms, random_terms), collapse = " + "))
+m3_formula
+```
+
+## Pipeline
+
+```{r}
+# Raw counts go in. MaAsLin 3 does its own TSS normalisation and log transform,
+# so the DEBIAS-M and adjust_batch() outputs are NOT used here; study is handled
+# inside the model instead.
+maaslin3_pipeline <- function(ps, rank = "ASV", formula = m3_formula,
+                              out_root = file.path(tempdir(), "maaslin3_nested")) {
+  feat <- as(otu_table(ps), "matrix")
+  if (taxa_are_rows(ps)) feat <- t(feat)          # samples x features
+
+  meta <- as(sample_data(ps), "data.frame")
+  stopifnot(identical(rownames(feat), rownames(meta)))
+
+  # agvhd as a two-level factor with 0 as reference. Left numeric, MaAsLin 3's
+  # standardize = TRUE would rescale it to per-SD units.
+  meta$agvhd     <- factor(as.character(meta$agvhd), levels = c("0", "1"))
+  meta$study     <- factor(meta$study)
+  meta$person    <- factor(meta$person)
+  meta$timepoint <- factor(meta$timepoint)
+  meta$log_depth <- log10(read_depth[rownames(meta)])
+
+  # Safe feature IDs, as in mmuphin_pipeline(): MaAsLin sanitises names
+  ids    <- sprintf("F%05d", seq_len(ncol(feat)))
+  id_map <- tibble(feature_id = ids, feature = colnames(feat))
+  colnames(feat) <- ids
+
+  fit <- maaslin3(
+    input_data     = as.data.frame(feat),
+    input_metadata = meta,
+    output         = file.path(out_root, rank),
+    formula        = formula,
+    normalization  = "TSS",
+    transform      = "LOG",
+    min_abundance  = 0,     # prevalence filtering already done in analytic_filter()
+    min_prevalence = 0,
+    max_significance = 0.1,
+    median_comparison_abundance = TRUE,   # package default for relative data
+    # small_random_effects = TRUE,        # see ?maaslin3: for groups of only a few
+    #                                     # samples each; most persons here have one
+    plot_summary_plot = FALSE,
+    plot_associations = FALSE,
+    cores     = max(1, parallel::detectCores() - 2),
+    verbosity = "WARN"
+  )
+
+  tax <- as.data.frame(as(tax_table(ps), "matrix")) %>%
+    rownames_to_column("feature")
+
+  bind_rows(fit$fit_data_abundance$results,
+            fit$fit_data_prevalence$results) %>%
+    filter(metadata == "agvhd") %>%
+    as_tibble() %>%
+    dplyr::rename(feature_id = feature) %>%
+    left_join(id_map, by = "feature_id") %>%
+    transmute(rank = rank, model, feature,
+              coef, stderr,
+              pval     = pval_individual,
+              qval.fdr = qval_individual,
+              pval_joint, qval_joint,
+              error, N, N_not_zero) %>%
+    left_join(tax, by = "feature") %>%
+    arrange(model, pval)
+}
+```
+
+## Run at every rank
+
+```{r}
+# Same exploratory threshold as MMUPHin.qmd so the two trees are comparable.
+# qval.fdr is BH within rank and model stream.
+sig_col <- "pval"
+sig_cut <- 0.05
+
+#m3_by_rank <- imap(ps_by_rank, ~ maaslin3_pipeline(.x, rank = .y))
+# m3_all <- bind_rows(m3_by_rank) %>%
+#   mutate(rank = factor(rank, levels = rank_levels),
+#          # a fit that errored (e.g. glmer non-convergence) is never called significant
+#          sig  = .data[[sig_col]] < sig_cut & is.na(error))
+
+m3 <- readRDS("~/Documents/ODSi/ODSiData/MetaAnalysis/maaslin3_results.rds")
+m3_all <- m3$m3_all
+
+m3_all %>%
+  group_by(model, rank) %>%
+  summarise(tested      = n(),
+            fit_errors  = sum(!is.na(error)),
+            significant = sum(sig, na.rm = TRUE),
+            .groups = "drop")
+```
+
+```{r}
+# What the errors were. Singular or non-convergent random-effect fits are
+# expected mostly in the prevalence (logistic) stream.
+m3_all %>%
+  filter(!is.na(error)) %>%
+  count(model, error, sort = TRUE)
+```
+
+```{r}
+m3_all %>%
+  filter(sig) %>%
+  dplyr::select(model, rank, feature, coef, stderr, pval, qval.fdr, N_not_zero)
+```
+
+## Persistence trees
+
+```{r}
+library(tidyverse)
+source("~/Documents/ODSi/ODSiData/Functions/persistence_tree.R")
+m3 <- readRDS("~/Documents/ODSi/ODSiData/MetaAnalysis/maaslin3_results.rds")
+list2env(m3, globalenv())
+
+td_abund <- persistence_tree_data(lineage, filter(m3_all, model == "abundance"),
+                                  ranks = rev(rank_levels), keep = "all")
+plot_persistence_tree(td_abund, circular = TRUE)
+```
+
+```{r}
+#| fig-height: 9
+# Abundance stream: comparable in meaning to the MMUPHin abundance results
+results_m3_abund <- m3_all %>% filter(model == "abundance")
+td_abund <- persistence_tree_data(lineage, results_m3_abund,
+                                  ranks = rev(rank_levels), keep = "all")
+plot_persistence_tree(td_abund, circular = TRUE)
+```
+
+```{r}
+#| fig-height: 9
+# Prevalence stream: presence/absence (log-odds), which MMUPHin's lm_meta never tested
+results_m3_prev <- m3_all %>% filter(model == "prevalence")
+td_prev <- persistence_tree_data(lineage, results_m3_prev,
+                                 ranks = rev(rank_levels), keep = "all")
+plot_persistence_tree(td_prev, circular = TRUE)
+```
