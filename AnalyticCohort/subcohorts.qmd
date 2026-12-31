@@ -1,0 +1,166 @@
+---
+title: "Analytic sub-cohorts"
+format: html
+editor: visual
+---
+
+# Overview
+
+Splits the merged phyloseq object into four sub-cohorts defined by the harmonizer's `timepoint` bins. No batch correction, prevalence filtering or rarefaction is done here; each sub-cohort just drops its unused samples and then its zero-count taxa, so a taxon absent from a sub-cohort does not sit in its tax_table.
+
+# Libraries
+
+```{r}
+library(phyloseq)
+library(tidyverse)
+source("~/Documents/ODSi/ODSiData/Functions/check_phyloseq.R")
+```
+
+# Load merged phyloseq
+
+```{r}
+load("~/Documents/ODSi/ODSiData/Merging/Samples/merged_ps.RData")
+check_phyloseq(ps)
+```
+
+# Drop excluded samples
+
+`exclude == TRUE` marks samples that are not clinically part of the analytic cohort: donor stools, the Ingham negative control, every Spindelboeck sample after that patient's first FMT, and patients excluded by hand (Spindelboeck patient H). Removing them once here leaves the sub-cohort definitions to timepoint plus the few extra exclusions in `subcohort_exclusions`.
+
+```{r}
+sd_all <- as(sample_data(ps), "data.frame")
+
+excluded <- sd_all %>%
+  tibble::rownames_to_column("sample-id") %>%
+  dplyr::filter(as.logical(exclude)) %>%
+  dplyr::count(study, name = "n_excluded") %>%
+  dplyr::arrange(dplyr::desc(n_excluded))
+excluded
+
+keep_sample <- !as.logical(sd_all$exclude)
+keep_sample[is.na(keep_sample)] <- FALSE
+ps <- prune_samples(keep_sample, ps)
+ps <- prune_taxa(taxa_sums(ps) > 0, ps)
+check_phyloseq(ps)
+```
+
+# Sub-cohort helper
+
+`subset_samples()` resolves its predicate against the sample data frame in a non-standard way, so wrapping it in a function with a local `timepoints` argument silently fails. Build the logical vector from `sample_data()` directly and pass it to `prune_samples()` instead. `%in%` returns FALSE on NA, so a sample with no timepoint is never kept.
+
+`exclude_if` takes an optional function of the sample data frame that returns TRUE for samples to drop, for exclusions that apply to one sub-cohort only. Spindelboeck is dropped from `early_fu` and `trans_to_engraftment` because it would contribute only 2 samples to each.
+
+```{r}
+subcohort_defs <- list(
+  baseline             = c("pre-conditioning", "conditioning", "transplant"),
+  full_fu              = c("pre-engraftment", "engraftment", "follow-up"),
+  early_fu             = c("pre-engraftment", "engraftment"),
+  trans_to_engraftment = c("transplant", "pre-engraftment", "engraftment")
+)
+
+# Extra exclusions by sub-cohort. A sub-cohort not listed here has none.
+subcohort_exclusions <- list(
+  early_fu             = function(sd) sd$study == "Spindelboeck",
+  trans_to_engraftment = function(sd) sd$study == "Spindelboeck"
+)
+stopifnot(all(names(subcohort_exclusions) %in% names(subcohort_defs)))
+
+make_subcohort <- function(ps, timepoints, exclude_if = NULL) {
+  sd <- as(sample_data(ps), "data.frame")
+  keep <- sd$timepoint %in% timepoints
+  if (!is.null(exclude_if)) {
+    keep <- keep & !(exclude_if(sd) %in% TRUE)
+  }
+  out <- prune_samples(keep, ps)
+  prune_taxa(taxa_sums(out) > 0, out)
+}
+
+subcohorts <- purrr::imap(subcohort_defs, function(timepoints, nm) {
+  make_subcohort(ps, timepoints, exclude_if = subcohort_exclusions[[nm]])
+})
+
+baseline_ps             <- subcohorts$baseline
+full_fu_ps              <- subcohorts$full_fu
+early_fu_ps             <- subcohorts$early_fu
+trans_to_engraftment_ps <- subcohorts$trans_to_engraftment
+```
+
+# Checks
+
+```{r}
+for (nm in names(subcohorts)) {
+  cat("\n---", nm, "---\n")
+  x  <- subcohorts[[nm]]
+  tp <- subcohort_defs[[nm]]
+  sd <- as(sample_data(x), "data.frame")
+
+  check_phyloseq(x)
+
+  stopifnot(all(sd$timepoint %in% tp))
+  stopifnot(!any(as.logical(sd$exclude), na.rm = TRUE))
+  if (!is.null(subcohort_exclusions[[nm]])) {
+    stopifnot(!any(subcohort_exclusions[[nm]](sd), na.rm = TRUE))
+  }
+  stopifnot(all(taxa_sums(x)   > 0))
+  stopifnot(all(sample_sums(x) > 0))
+
+  tips <- phy_tree(x)$tip.label
+  refs <- names(refseq(x))
+  tx   <- taxa_names(x)
+  stopifnot(setequal(tips, tx))
+  stopifnot(setequal(refs, tx))
+}
+
+baseline_samples <- sample_names(baseline_ps)
+full_fu_samples  <- sample_names(full_fu_ps)
+early_fu_samples <- sample_names(early_fu_ps)
+trans_samples    <- sample_names(trans_to_engraftment_ps)
+
+stopifnot(!("Liu" %in% as(sample_data(full_fu_ps), "data.frame")$study))
+stopifnot(all(early_fu_samples %in% full_fu_samples))
+stopifnot(all(early_fu_samples %in% trans_samples))
+stopifnot(length(intersect(baseline_samples, full_fu_samples)) == 0)
+```
+
+# Summary tables
+
+```{r}
+summarise_cohort <- function(name, x) {
+  sd <- as(sample_data(x), "data.frame")
+  tibble::tibble(
+    subcohort      = name,
+    samples        = nsamples(x),
+    persons        = dplyr::n_distinct(sd$person, na.rm = TRUE),
+    studies        = dplyr::n_distinct(sd$study,  na.rm = TRUE),
+    taxa           = ntaxa(x),
+    min_read_depth = min(sample_sums(x))
+  )
+}
+
+cohort_summary <- purrr::imap_dfr(subcohorts, ~ summarise_cohort(.y, .x))
+cohort_summary
+```
+
+```{r}
+study_by_cohort <- purrr::imap_dfr(subcohorts, function(x, nm) {
+  sd <- as(sample_data(x), "data.frame")
+  tibble::tibble(subcohort = nm, study = as.character(sd$study))
+}) %>%
+  dplyr::count(subcohort, study) %>%
+  tidyr::pivot_wider(names_from = subcohort, values_from = n, values_fill = 0L) %>%
+  dplyr::arrange(study)
+study_by_cohort
+```
+
+# Save
+
+```{r}
+save(baseline_ps,
+     file = "~/Documents/ODSi/ODSiData/AnalyticCohort/baseline_ps.RData")
+save(full_fu_ps,
+     file = "~/Documents/ODSi/ODSiData/AnalyticCohort/full_fu_ps.RData")
+save(early_fu_ps,
+     file = "~/Documents/ODSi/ODSiData/AnalyticCohort/early_fu_ps.RData")
+save(trans_to_engraftment_ps,
+     file = "~/Documents/ODSi/ODSiData/AnalyticCohort/trans_to_engraftment_ps.RData")
+```
