@@ -6,6 +6,8 @@ editor: visual
 
 > **Archived build (July 2026).** Every code chunk above the "Post-QA" section is commented out and set to `eval: false`. It is kept to show how the dictionaries were first built. Do not rerun it: it assigns new random `ref_id`s and would undo the October 2026 corrections. The current workflow is the "Post-QA" section at the end of this file.
 
+> **BibTeX file names (November 2026).** `Full_Network/preQA_full_bib.bib` is the raw Zotero export the July build read in (it was called `full_bib.bib` until November 2026). It is an input only and is never overwritten. `Full_Network/full_bib.bib` is the corrected export written at the end of the Post-QA section (it was called `full_bib_corrected.bib` until November 2026). Downstream work should read `full_bib.bib`.
+
 # Set up
 
 ```{r}
@@ -449,7 +451,8 @@ Total 10,841 references
 ```{r}
 #| eval: false
 
-# bib <- bib2df::bib2df(file = "~/Documents/ODSi/ODSiData/citation-network/Full_Network/full_bib.bib")
+# # Raw Zotero export. Named full_bib.bib when this ran in July 2026; renamed preQA_full_bib.bib in November 2026.
+# bib <- bib2df::bib2df(file = "~/Documents/ODSi/ODSiData/citation-network/Full_Network/preQA_full_bib.bib")
 ```
 
 # Foreign Key
@@ -552,7 +555,9 @@ Starting point: the dictionaries as left by `parsing_scripts/apply_dictionary_co
 
 1.  restores `YEAR` and `MONTH`, which `bib2df` dropped on import because Zotero writes them unbraced (`year = 2001`);
 2.  fills thin entries (no author, journal or year) that are cited and have a DOI, from Crossref, filling blank fields only;
-3.  syncs `ref_dictionary` with `bib`, runs checks, and writes `citing_dictionary`, `ref_dictionary` and `bib` (`.Rdata` + `.csv`) plus `full_bib_corrected.bib`.
+3.  syncs `ref_dictionary` with `bib`, runs checks, and writes `citing_dictionary`, `ref_dictionary` and `bib` (`.Rdata` + `.csv`) plus the corrected BibTeX export `full_bib.bib`.
+
+BibTeX files. The raw Zotero export is read from `preQA_full_bib.bib` and is never written to. The corrected export is written to `full_bib.bib`. Before November 2026 these were `full_bib.bib` (raw) and `full_bib_corrected.bib` (corrected). The `post-qa-files` chunk below migrates an older checkout to the new names: if `preQA_full_bib.bib` is missing it renames the raw `full_bib.bib` to `preQA_full_bib.bib` (only after confirming it has no `refid` fields, so a corrected file is never mistaken for the raw export), and the write chunk moves any leftover `full_bib_corrected.bib` into that run's backup folder. Each run also backs up the previous `full_bib.bib` alongside the dictionaries.
 
 Safe to rerun: Crossref answers are cached in `corrections/crossref_fill_cache.rds`, and only blank fields are ever filled. It does not use `bib2df`.
 
@@ -580,12 +585,36 @@ for (f in c("citing_dictionary", "ref_dictionary", "bib"))
   for (x in c(".Rdata", ".csv")) file.copy(file.path(fn, paste0(f, x)), bk)
 ```
 
+## BibTeX file names
+
+`preqa_bib` is the raw Zotero export (input only). `final_bib` is the corrected export this section writes. See the note at the top of this section for the history of the names.
+
+```{r post-qa-files}
+preqa_bib  <- file.path(fn, "preQA_full_bib.bib")      # raw Zotero export, July 2026 (read only)
+final_bib  <- file.path(fn, "full_bib.bib")            # corrected export (written by post-qa-write)
+legacy_bib <- file.path(fn, "full_bib_corrected.bib")  # pre-November 2026 name of final_bib
+
+has_refid <- function(path) any(grepl("^\\s*refid = \\{", readLines(path, n = 2000, warn = FALSE)))
+
+# One-time migration of an older checkout: the raw export used to be full_bib.bib
+if (!file.exists(preqa_bib)) {
+  stopifnot("no raw Zotero export found" = file.exists(final_bib),
+            "full_bib.bib has refid fields, so it is not the raw export" = !has_refid(final_bib))
+  file.rename(final_bib, preqa_bib)
+  cat("Renamed full_bib.bib -> preQA_full_bib.bib\n")
+}
+stopifnot(!has_refid(preqa_bib))
+
+# back up the previous corrected export with the other inputs
+if (file.exists(final_bib)) file.copy(final_bib, bk)
+```
+
 ## Restore YEAR and MONTH from the Zotero export
 
-`bib` rows 1 to 5,680 are the entries of `full_bib.bib` in file order (later rows were added during the corrections). Each value is copied only when the row's key or title still matches the file entry at that position.
+`bib` rows 1 to 5,680 are the entries of the raw Zotero export `preQA_full_bib.bib` in file order (later rows were added during the corrections). Each value is copied only when the row's key or title still matches the file entry at that position.
 
 ```{r post-qa-year}
-txt <- paste(readLines(file.path(fn, "full_bib.bib"), encoding = "UTF-8", warn = FALSE),
+txt <- paste(readLines(preqa_bib, encoding = "UTF-8", warn = FALSE),
              collapse = "\n")
 ent <- strsplit(txt, "\n(?=@)", perl = TRUE)[[1]]
 ent <- ent[grepl("^@", ent)]
@@ -673,7 +702,10 @@ for (k in thin) {
   }
 }
 saveRDS(cache, cache_path)
-fill_log <- bind_rows(fill_log)
+# empty template so a rerun with nothing left to fill still has the log columns
+fill_log <- bind_rows(tibble(BIBTEXKEY = character(), field = character(),
+                             old = character(), new = character()),
+                      lapply(fill_log, mutate, old = as.character(old)))
 write_csv(fill_log, file.path(corr, paste0("crossref_fill_log_", stamp, ".csv")))
 count(fill_log, field)
 ```
@@ -788,6 +820,8 @@ save(bib,               file = file.path(fn, "bib.Rdata"))
 write_excel_csv(flat(citing_dictionary), file.path(fn, "citing_dictionary.csv"))
 write_excel_csv(flat(ref_dictionary),    file.path(fn, "ref_dictionary.csv"))
 write_excel_csv(flat(bib),               file.path(fn, "bib.csv"))
-write_bib(bib, ref_dictionary$ref_id, file.path(fn, "full_bib_corrected.bib"))
-cat("Wrote dictionaries (.Rdata, .csv) and full_bib_corrected.bib; inputs backed up to", bk, "\n")
+write_bib(bib, ref_dictionary$ref_id, final_bib)
+# retire the pre-November 2026 name of the corrected export (kept in this run's backup)
+if (file.exists(legacy_bib)) file.rename(legacy_bib, file.path(bk, basename(legacy_bib)))
+cat("Wrote dictionaries (.Rdata, .csv) and full_bib.bib; inputs backed up to", bk, "\n")
 ```
