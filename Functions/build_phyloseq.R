@@ -213,7 +213,10 @@ build_phyloseq <- function(folder = NULL,
   qt_orig  <- qiime2R::read_qza(table_path)$data
   tax_q    <- if (is.na(tax_path))  NA else qiime2R::read_qza(tax_path)$data
   rep_seqs <- if (is.na(seqs_path)) NA else qiime2R::read_qza(seqs_path)$data
-  meta     <- readr::read_tsv(meta_path, show_col_types = FALSE)
+  # guess_max = Inf: a column that is NA for the first 1000 rows (for example
+  # sample_day_rel_transplant_approx) is otherwise guessed logical and its
+  # values silently become NA.
+  meta     <- readr::read_tsv(meta_path, show_col_types = FALSE, guess_max = Inf)
 
   # A tree can arrive either as an exported Newick file or as a QIIME2 artifact;
   # dispatch on the extension rather than on which argument it came from, so a
