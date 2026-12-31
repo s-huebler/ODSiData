@@ -530,12 +530,12 @@ gvhd_inputs_spindelboeck <- function(hm, raw, person_crosswalk) {
     filter(!is.na(.data$Patient)) %>%
     group_by(.data$Patient) %>%
     summarise(
-      onset_day            = as_num(first(.data$GVHD_Onset_Day[!is.na(.data$GVHD_Onset_Day)])),
-      onset_organ          = tolower(first(.data$GVHD_Onset_Organ[!is.na(.data$GVHD_Onset_Organ)])),
-      onset_grade          = as_num(first(.data$GVHD_Onset_Grade[!is.na(.data$GVHD_Onset_Grade)])),
+      onset_day            = as_num(dplyr::first(.data$GVHD_Onset_Day[!is.na(.data$GVHD_Onset_Day)])),
+      onset_organ          = tolower(dplyr::first(.data$GVHD_Onset_Organ[!is.na(.data$GVHD_Onset_Organ)])),
+      onset_grade          = as_num(dplyr::first(.data$GVHD_Onset_Grade[!is.na(.data$GVHD_Onset_Grade)])),
       # `gut_gvhd_grade` is the lower GI stage at the first FMT (per the
       # Spindelboeck data dictionary; not at onset).
-      first_fmt_gut_stage  = as_num(first(.data$gut_gvhd_grade[!is.na(.data$gut_gvhd_grade)])),
+      first_fmt_gut_stage  = as_num(dplyr::first(.data$gut_gvhd_grade[!is.na(.data$gut_gvhd_grade)])),
       # `fmt_cycle_day` is the day of each sample's FMT cycle. The smallest
       # value per patient is the first-FMT day.
       first_fmt_day        = suppressWarnings(min(as_num(

@@ -41,20 +41,28 @@ Building from the Merging/Samples/full_cohort folder
 ```{r}
 ps <- build_phyloseq("~/Documents/ODSi/ODSiData/Merging/Samples/full_cohort",
                      prefix   = "merged-",
-                     meta_tsv = "~/Documents/ODSi/ODSiData/Merging/merged_minimal_metadata.tsv")
+                     meta_tsv = "~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv")
 ```
 
 ```{r}
 check_phyloseq(ps)
 ```
 
+# Removing Jarosch
+
+```{r}
+ps <- subset_samples(ps, study != "Jarosch")
+ps <- prune_taxa(taxa_sums(ps)>0, ps)
+check_phyloseq(ps)
+```
+
 # Visualizing
 
 ```{r}
-genus_tree <- vizualize_collapse_dots(ps, "Genus")
-  #vizualize_collapse(ps, "Genus", show_labels = TRUE)
-
-genus_tree
+# genus_tree <- vizualize_collapse_dots(ps, "Genus")
+#   #vizualize_collapse(ps, "Genus", show_labels = TRUE)
+# 
+# genus_tree
 ```
 
 # Metadata
@@ -67,6 +75,10 @@ metadata <- ps@sam_data %>% as.data.frame()%>%
 ## Harmonization provenance
 
 `Merging/Metadata/Harmonization/harmonization_provenance.tsv` records, for every target column and every study, how that column was obtained from the study's parsed metadata. Statuses use the seven-level vocabulary of the `Harmonization_Summary` sheet in `data_dictionaries_harmonized.xlsx`, audited against `Merging/Metadata/Harmonization/harmonize_gvhd_metadata.R`. Regenerate the file with `python3 Merging/Metadata/Harmonization/build_provenance.py <out.tsv>` after changing the harmonizer.
+
+::: callout-warning
+`harmonization_provenance.tsv` is from round 1. It covers seven studies (no Orberg or Spindelboeck) and none of the columns added since (`sample_source`, `exclude`, `age_cohort`, `disease_group`, the 16 GVHD `_ever` / `_current` outcomes, the cohort flags). `build_provenance.py` lists the seven studies in `STUDIES` and needs extending before the file is regenerated. Until then the provenance table below shows round 1 only, and the missingness figure no longer reads statuses from this file.
+:::
 
 ```{r}
 source("~/Documents/ODSi/ODSiData/Functions/study_colors.R")
@@ -110,87 +122,121 @@ domain_levels <- provenance %>%
 
 ## Missingness
 
-Percent of each study's samples with no value, by target variable. A cross marks a variable the study does not record at all (`unavailable` or `unsupported`), as distinct from one it records but records incompletely.
+Percent of each study's retained samples with no value, for the clinical covariates and the four patient-level acute GVHD outcomes (`any_agvhd_ever`, `any_severe_agvhd_ever`, `any_gut_agvhd_ever`, `severe_gut_agvhd_ever`). Samples with `exclude == TRUE` are left out. A cross marks a variable with no value in any of the study's retained samples. A study whose metadata are masked in `merged_metadata.tsv` (Jarosch, while its stool to run mapping is the DUMMY file) is drawn grey and starred rather than crossed, since masked is not the same as not recorded.
 
 ```{r}
-#| fig-width: 9
-#| fig-height: 11
+#| fig-width: 7.2
+#| fig-height: 5.2
+
+# Clinical covariates and the four patient-level acute GVHD outcomes, grouped
+# for display. Edit this table to change what the figure shows.
+missing_vars <- tibble::tribble(
+  ~domain,                ~target_column,
+  "Demographics",         "sex",
+  "Demographics",         "age",
+  "Demographics",         "disease_group",
+  "Transplant context",   "nutrition",
+  "Transplant context",   "transplant_type",
+  "Transplant context",   "sample_day_rel_transplant",
+  "Conditioning",         "conditioning_intensity",
+  "Conditioning",         "conditioning_regimen",
+  "Conditioning",         "conditioning_tbi",
+  "Conditioning",         "conditioning_serotherapy",
+  "GVHD prophylaxis",     "gvhd_prophylaxis",
+  "GVHD prophylaxis",     "gvhd_prophylaxis_cni",
+  "Acute GVHD, ever",     "any_agvhd_ever",
+  "Acute GVHD, ever",     "any_severe_agvhd_ever",
+  "Acute GVHD, ever",     "any_gut_agvhd_ever",
+  "Acute GVHD, ever",     "severe_gut_agvhd_ever"
+)
+stopifnot(all(missing_vars$target_column %in% names(metadata)))
 
 meta_flat <- metadata %>%
   rownames_to_column("sample-id") %>%
   mutate(.study = study_key(study))
 
-missingness <- meta_flat %>%
-  select(.study, any_of(target_cols)) %>%
-  # phyloseq hands these back as characters, so empty strings and a literal
-  # "NA" are missing values that is.na() alone would not catch.
-  mutate(across(-.study, ~ na_if(na_if(str_squish(as.character(.x)), ""), "NA"))) %>%
+# Samples flagged exclude = TRUE (donors, controls, Spindelboeck after the first
+# FMT) leave both figures. Jarosch carries exclude = NA while its metadata is
+# masked, so it is kept.
+meta_kept <- meta_flat %>%
+  filter(!(as.character(exclude) %in% c("TRUE", "true", "1")))
+
+# A study is "masked" when every displayed variable is empty in every sample:
+# Merging_Metadata.qmd writes Jarosch that way while its stool to run mapping is
+# the DUMMY file. Masked is not the same as not recorded, so it is drawn apart.
+na_clean <- function(x) na_if(na_if(str_squish(as.character(x)), ""), "NA")
+
+missingness <- meta_kept %>%
+  select(.study, all_of(missing_vars$target_column)) %>%
+  mutate(across(-.study, na_clean)) %>%
   pivot_longer(-.study, names_to = "target_column", values_to = "value") %>%
   group_by(study = .study, target_column) %>%
   summarise(n = n(), n_missing = sum(is.na(value)), .groups = "drop") %>%
-  mutate(pct_missing = 100 * n_missing / n)
+  mutate(pct_missing = 100 * n_missing / n) %>%
+  group_by(study) %>%
+  mutate(masked = all(n_missing == n)) %>%
+  ungroup()
+
+masked_studies <- unique(missingness$study[missingness$masked])
 
 heat <- missingness %>%
-  left_join(provenance, by = c("study", "target_column")) %>%
+  left_join(missing_vars, by = "target_column") %>%
   mutate(
-    not_collected = status %in% c("unavailable", "unsupported"),
-    domain        = factor(domain, levels = domain_levels),
-    target_column = factor(target_column, levels = rev(target_cols)),
+    not_recorded  = !masked & pct_missing == 100,
+    fill_value    = if_else(masked, NA_real_, pct_missing),
+    domain        = factor(domain, levels = unique(missing_vars$domain)),
+    target_column = factor(target_column, levels = rev(missing_vars$target_column)),
     study         = factor(study, levels = studies)
   )
 
-# The provenance file and the data must agree: nothing the harmonizer populates
-# may be empty everywhere, and nothing it calls absent may carry values.
-stopifnot(
-  !any(is.na(heat$status)),
-  sum(heat$pct_missing == 100 & !heat$not_collected) == 0,
-  sum(heat$pct_missing <  100 &  heat$not_collected) == 0
-)
-
-study_labs <- meta_flat %>%
+study_labs <- meta_kept %>%
   count(study = .study) %>%
-  mutate(lab = paste0(study, "\n(n = ", n, ")")) %>%
+  mutate(lab = paste0(study, if_else(study %in% masked_studies, "*", ""),
+                      " (n = ", n, ")")) %>%
   { setNames(.$lab, .$study) }
 
-p_missing <- ggplot(heat, aes(x = study, y = target_column, fill = pct_missing)) +
+p_missing <- ggplot(heat, aes(x = study, y = target_column, fill = fill_value)) +
   geom_tile(colour = "white", linewidth = 0.4) +
   geom_point(
-    data  = function(d) dplyr::filter(d, not_collected),
-    shape = 4, size = 1.4, stroke = 0.5, colour = "white", alpha = 0.85
+    data  = function(d) dplyr::filter(d, not_recorded),
+    shape = 4, size = 1.6, stroke = 0.6, colour = "white"
   ) +
   facet_grid(domain ~ ., scales = "free_y", space = "free_y", switch = "y") +
   scale_fill_gradient(
-    low = "#EAF2F8", high = "#0B3D66", limits = c(0, 100),
+    low = "#EAF2F8", high = "#0B3D66", limits = c(0, 100), na.value = "#D9D9D9",
     breaks = c(0, 25, 50, 75, 100), labels = scales::label_number(suffix = "%"),
     name = "Missing"
   ) +
   scale_x_discrete(labels = study_labs, position = "top") +
   labs(
     x = NULL, y = NULL,
-    title    = "Missingness in the harmonized metadata",
-    subtitle = "Percent of each study's samples with no value, by target variable",
-    caption  = str_wrap(paste(
-      "A cross marks a variable the study does not record at all (harmonization status",
-      "unavailable or unsupported), as distinct from one it records but records incompletely.",
-      "Statuses are audited from Merging/Metadata/Harmonization/harmonize_gvhd_metadata.R."
-    ), width = 110)
+    title    = "Missingness of the clinical covariates and acute GVHD outcomes",
+    subtitle = "Percent of each study's retained samples with no value",
+    caption  = str_wrap(paste0(
+      "Samples flagged exclude (donors, controls, Spindelboeck samples after the first FMT) ",
+      "are omitted. A cross marks a variable with no value in any of the study's samples. ",
+      "The four _ever outcomes are patient level and repeat on each of a patient's samples.",
+      if (length(masked_studies) > 0)
+        paste0(" * ", paste(masked_studies, collapse = ", "),
+               " values are withheld (grey) while the stool to run mapping is provisional.")
+      else ""
+    ), width = 120)
   ) +
   theme_minimal(base_size = 9) +
   theme(
     panel.grid            = element_blank(),
-    axis.text.y           = element_text(family = "mono", size = 6),
-    axis.text.x           = element_text(size = 7.5, lineheight = 1.1),
-    strip.text.y.left     = element_text(angle = 0, hjust = 0, size = 7.5,
-                                         colour = "grey25"),
+    axis.text.y           = element_text(family = "mono", size = 7),
+    axis.text.x.top       = element_text(size = 7, angle = 35, hjust = 0, vjust = 0),
+    strip.text.y.left     = element_text(angle = 0, hjust = 0, size = 8, colour = "grey25"),
     strip.placement       = "outside",
-    panel.spacing.y       = unit(2, "pt"),
+    panel.spacing.y       = unit(3, "pt"),
     legend.position       = "right",
     legend.key.width      = unit(8, "pt"),
-    plot.title            = element_text(face = "bold", size = 11),
-    plot.subtitle         = element_text(colour = "grey30", size = 8,
-                                         margin = margin(b = 6)),
-    plot.caption          = element_text(hjust = 0, colour = "grey35", size = 6.5,
-                                         lineheight = 1.2),
+    legend.title          = element_text(size = 8),
+    legend.text           = element_text(size = 7),
+    plot.title            = element_text(size = 9),
+    plot.subtitle         = element_text(colour = "grey30", size = 8, margin = margin(b = 6)),
+    plot.caption          = element_text(hjust = 0, colour = "grey30", size = 7, lineheight = 1.2),
     plot.title.position   = "plot",
     plot.caption.position = "plot"
   )
@@ -200,7 +246,200 @@ p_missing
 
 ```{r}
 ggsave("~/Documents/ODSi/ODSiData/Merging/Metadata/output_figures/metadata_missingness.png",
-       p_missing, width = 9, height = 11, dpi = 300, bg = "white")
+       p_missing, width = 7.2, height = 5.2, dpi = 300, bg = "white")
+```
+
+## Sampling timeline
+
+When each retained sample was taken relative to allo-HSCT day 0, one lane per patient, with the harmonizer's timepoint bins shaded. Uses `meta_kept` from the missingness chunk, so the same `exclude == TRUE` samples are left out (this removes the donor column of the earlier mockup, and all Spindelboeck samples after the first FMT).
+
+```{r}
+#| fig-width: 7.2
+#| fig-height: 7.6
+
+# Cohorts in the study, in palette order. Jarosch is no longer included. Used by
+# this figure and by the provenance table below.
+analysis_studies <- setdiff(studies, "Jarosch")
+
+# Day each retained sample was taken, relative to allo-HSCT day 0. Samples with
+# no recorded day are placed at an estimate and drawn open:
+#   Spindelboeck  pre-FMT stools recorded only as "<N" days    -> N (upper bound)
+#   Orberg        "35+" in the source Day column               -> day 40
+#   any study     pre-conditioning sample with no day          -> day -14
+spindelboeck_ub <- read_tsv(
+  "~/Documents/ODSi/ODSiData/Spindelboek2021/Metadata/spindelboek_meta_qiime.tsv",
+  show_col_types = FALSE, name_repair = "minimal"
+) %>%
+  transmute(`sample-id`,
+            day_upper = suppressWarnings(as.numeric(str_remove(
+              if_else(str_detect(Time, "^<"), Time, NA_character_), "^<"))))
+
+orberg_day <- read_tsv(
+  "~/Documents/ODSi/ODSiData/OrbergMO2024/Metadata/orbergMO_meta_qiime.tsv",
+  show_col_types = FALSE, name_repair = "minimal"
+) %>%
+  transmute(`sample-id`, orberg_day_raw = as.character(Day))
+
+timing <- meta_kept %>%
+  filter(.study %in% analysis_studies) %>%
+  transmute(`sample-id`, study = .study, person, timepoint,
+            day = suppressWarnings(as.numeric(
+              coalesce(sample_day_rel_transplant,
+                       sample_day_rel_transplant_approx)))) %>%
+  left_join(spindelboeck_ub, by = "sample-id") %>%
+  left_join(orberg_day,      by = "sample-id") %>%
+  mutate(
+    day_plot = case_when(
+      !is.na(day)                                      ~ day,
+      !is.na(day_upper)                                ~ day_upper,
+      study == "Orberg" & orberg_day_raw %in% "35+"    ~ 40,
+      timepoint %in% "pre-conditioning"                ~ -14,
+      TRUE                                             ~ NA_real_
+    ),
+    estimated = is.na(day) & !is.na(day_plot)
+  )
+
+# Retained samples that still have no place on the axis, and so are not
+# drawn, by study.
+timing %>% filter(is.na(day_plot)) %>% count(study, name = "n_without_day")
+
+# Axis limits. Samples past x_max are not drawn; they are counted here and in the
+# figure caption.
+x_min <- -40; x_max <- 130
+
+off_axis <- timing %>% filter(day_plot > x_max)
+off_axis %>% distinct(study, person, day_plot)
+
+band_half <- 0.38
+study_rows <- tibble(study = analysis_studies) %>%
+  mutate(y_center = rev(seq_along(analysis_studies)) - 1)
+
+pts <- timing %>%
+  filter(!is.na(day_plot), day_plot <= x_max) %>%
+  left_join(study_rows, by = "study")
+
+# One lane per patient, ordered top to bottom by first sample.
+lanes <- pts %>%
+  group_by(study, y_center, person) %>%
+  summarise(first = min(day_plot), last = max(day_plot), .groups = "drop") %>%
+  arrange(study, first, person) %>%
+  group_by(study) %>%
+  mutate(n_lane = n(),
+         lane_y = if_else(n_lane > 1,
+                          y_center + band_half - 2 * band_half * (row_number() - 1) / (n_lane - 1),
+                          y_center)) %>%
+  ungroup()
+
+pts <- pts %>% left_join(select(lanes, study, person, lane_y), by = c("study", "person"))
+
+# First to last sample drawn for each patient.
+spans <- lanes %>%
+  filter(first < last) %>%
+  transmute(study, lane_y, x0 = first, x1 = last)
+
+darken <- function(hex, f = 0.6) {
+  rgb <- grDevices::col2rgb(hex) / 255 * f
+  grDevices::rgb(rgb[1, ], rgb[2, ], rgb[3, ])
+}
+
+pts <- pts %>%
+  mutate(x          = day_plot,
+         col        = unname(study_colors[study]),
+         edge       = darken(col),
+         fill_pt    = if_else(estimated, "white", col),
+         day_status = factor(if_else(estimated, "Day estimated", "Day recorded"),
+                             levels = c("Day recorded", "Day estimated")))
+
+row_labels <- timing %>%
+  group_by(study) %>%
+  summarise(n_samples  = n(),
+            n_patients = n_distinct(person, na.rm = TRUE), .groups = "drop") %>%
+  right_join(study_rows, by = "study") %>%
+  mutate(
+    n_samples = coalesce(n_samples, 0L),
+    label     = paste0(study, "\n", n_samples, " samples \u00b7 ", n_patients, " pts")
+  )
+
+y_top <- length(analysis_studies) - 0.5
+phase_lab <- tibble::tribble(
+  ~x,     ~label,              ~angle,
+  -24,    "Pre-\nconditioning", 0,
+  -4,     "Conditioning",      90,
+  0.9,    "Transplant",        90,
+  7.5,    "Pre-engraftment",   90,
+  17.5,   "Engraftment",       90,
+  75,     "Follow-up",         0
+)
+
+x_ticks <- c(-30, -7, 0, 14, 21, 35, 60, 100)
+
+p_timeline <- ggplot() +
+  # Phases, following the harmonizer's timepoint bins
+  annotate("rect", xmin = -7, xmax = -1, ymin = -0.5, ymax = y_top, fill = "grey90") +
+  annotate("rect", xmin = 14, xmax = 21, ymin = -0.5, ymax = y_top, fill = "grey90") +
+  annotate("segment", x = 0, xend = 0, y = -0.5, yend = y_top, colour = "grey25", linewidth = 0.4) +
+  geom_hline(yintercept = study_rows$y_center[-length(analysis_studies)] - 0.5,
+             colour = "grey85", linewidth = 0.3) +
+  geom_segment(data = spans,
+               aes(x = x0, xend = x1, y = lane_y, yend = lane_y,
+                   colour = study, linetype = "One patient, first to last sample"),
+               linewidth = 0.25, alpha = 0.5) +
+  geom_point(data = pts,
+             aes(x = x, y = lane_y, shape = day_status),
+             fill = pts$fill_pt, colour = pts$edge, size = 1, stroke = 0.3) +
+  annotate("segment", x = x_min, xend = x_max, y = -0.5, yend = -0.5, linewidth = 0.4) +
+  geom_text(data = phase_lab, aes(x = x, y = y_top + 0.08, label = label, angle = angle),
+            hjust = if_else(phase_lab$angle == 90, 0, 0.5), vjust = if_else(phase_lab$angle == 90, 0.5, 0),
+            size = 7 / .pt, colour = "grey30", lineheight = 0.9) +
+  scale_colour_manual(values = study_colors, guide = "none") +
+  scale_shape_manual(values = c("Day recorded" = 21, "Day estimated" = 21), name = NULL,
+                     guide = guide_legend(order = 1, override.aes = list(
+                       fill = c("grey45", "white"), colour = "grey25", size = 2, stroke = 0.5))) +
+  scale_linetype_manual(values = "solid", name = NULL,
+                        guide = guide_legend(order = 2, override.aes = list(
+                          colour = "grey45", linewidth = 0.5, alpha = 1))) +
+  scale_x_continuous(breaks = x_ticks, labels = scales::label_number(style_negative = "minus")(x_ticks)) +
+  scale_y_continuous(breaks = row_labels$y_center, labels = row_labels$label) +
+  coord_cartesian(xlim = c(x_min, x_max), ylim = c(-0.5, y_top),
+                  expand = FALSE, clip = "off") +
+  labs(x = "Day of sample relative to transplant (day 0)", y = NULL,
+       title = "Sampling windows of the eight cohorts across the transplant course",
+       caption = str_wrap(paste0(
+         "Samples flagged exclude (donors, controls, Spindelboeck samples after the first FMT) are omitted. ",
+         "Open circles have no recorded day: Spindelboeck pre-FMT stools sit at their recorded upper bound, ",
+         "Orberg \"35+\" samples at day 40 and undated pre-conditioning samples at day -14. ",
+         if (nrow(off_axis) > 0)
+           paste0(nrow(off_axis), " samples from ", n_distinct(off_axis$person), " patients (",
+                  paste(unique(off_axis$study), collapse = ", "), ") fall after day ", x_max,
+                  " and are counted in the row labels but not drawn.")
+         else ""
+       ), width = 125)) +
+  theme_minimal(base_size = 9) +
+  theme(
+    panel.grid            = element_blank(),
+    axis.text.y           = element_text(size = 8, hjust = 1, lineheight = 1.05, colour = "black"),
+    axis.text.x           = element_text(size = 7, colour = "black"),
+    axis.ticks.x          = element_line(linewidth = 0.3),
+    axis.ticks.length.x   = unit(2, "pt"),
+    axis.title.x          = element_text(size = 9, margin = margin(t = 6)),
+    legend.position       = "top",
+    legend.justification  = "left",
+    legend.text           = element_text(size = 8),
+    legend.margin         = margin(0, 0, 0, 0),
+    legend.box.margin     = margin(0, 0, 50, 0),
+    plot.title            = element_text(size = 9),
+    plot.caption          = element_text(hjust = 0, colour = "grey30", size = 7, lineheight = 1.2),
+    plot.title.position   = "plot",
+    plot.caption.position = "plot",
+    plot.margin           = margin(6, 8, 6, 6)
+  )
+
+p_timeline
+```
+
+```{r}
+ggsave("~/Documents/ODSi/ODSiData/Merging/Metadata/output_figures/sampling_timeline.png",
+       p_timeline, width = 7.2, height = 7.6, dpi = 300, bg = "white")
 ```
 
 ## Provenance table
@@ -209,8 +448,9 @@ How each target variable was obtained, by study. The fill groups the seven statu
 
 ```{r}
 provenance_wide <- provenance %>%
+  filter(study %in% analysis_studies) %>%
   select(domain_order, domain, target_order, target_column, study, status) %>%
-  mutate(study = factor(study, levels = studies)) %>%
+  mutate(study = factor(study, levels = analysis_studies)) %>%
   pivot_wider(names_from = study, values_from = status) %>%
   arrange(domain_order, target_order) %>%
   select(-domain_order, -target_order)
@@ -247,7 +487,7 @@ prov_tbl <- provenance_wide %>%
 
 # One fill per study column per status. gt takes row indices here, so the
 # lookup is done in plain R rather than as a tidy expression.
-for (st in studies) {
+for (st in analysis_studies) {
   for (s in status_levels) {
     idx <- which(as.character(provenance_wide[[st]]) == s)
     if (length(idx) == 0L) next
@@ -266,9 +506,15 @@ prov_tbl
 #| eval: false
 # Long form, for the rule and caveat behind any single cell.
 provenance %>%
-  filter(target_column == "gut_gvhd") %>%
+  filter(target_column == "gut_gvhd", study %in% analysis_studies) %>%
   select(study, status, source_column, harmonization_rule) %>%
   arrange(study)
+```
+
+# Saving
+
+```{r}
+save(ps, file = "~/Documents/ODSi/ODSiData/Merging/Samples/merged_ps.RData")
 ```
 
 # Beta diversity
@@ -293,427 +539,10 @@ filtered_ps
 plot_rarefaction_curves(filtered_ps, aggregate = "mean")
 ```
 
-# Plotting before/after correction
-
-```{r}
-debiasm_ps <- debiasm_correct(filtered_ps)
-```
-
-```{r}
-check_phyloseq(debiasm_ps)
-```
-
-## Full cohort
-
-### Bray
-
-```{r}
-plot_beta_correction("!is.na(study)", 
-                     ord_method = "bray",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900)
-```
-
 ```{r}
 beta_pipe(filtered_ps, rare_depth = 900, ord_method = "bray",  norm_method = "rarefy",
           title_str = 
 "Beta Diversity (Bray Curtis Distance)
 Rarefied to 900"
 )
-```
-
-### Weighted Unifrac
-
-```{r}
-plot_beta_correction("!is.na(study)", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900)
-```
-
-## Exclude Ingham
-
-```{r}
-
-without_ingham <- plot_beta_correction("study != 'Ingham'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900)
-
-
-```
-
-```{r}
-print(without_ingham)
-```
-
-```{r}
-baseline_without_ingham <- 
-  plot_beta_correction("study != 'Ingham' & timepoint %in% c('conditioning', 'transplant')", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900)
-```
-
-```{r}
-before_engraftment<- 
-  plot_beta_correction("timepoint!='follow-up'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900)
-```
-
-# Baseline
-
-```{r}
-baseline_ps <- subset_ps_func(filtered_ps,
-                            "timepoint %in% c('pre-conditioning','conditioning', 'transplant') & disease != 'none'")
-print(baseline_ps)
-```
-
-```{r}
-baseline<- plot_beta_correction("!is.na(study)", 
-                     ord_method = "wunifrac",
-                     phylo_obj = baseline_ps,
-                     rare_depth = 900)
-```
-
-```{r}
-baseline_adults_viz <- plot_beta_correction("!is.na(study) & age >= 17 & study != 'DAmico'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = baseline_ps,
-                     rare_depth = 900)
-```
-
-```{r}
-baseline_adults <- plot_beta_correction("!is.na(study) & age >= 17", "wunifrac", baseline_ps, label_corner = "br") 
-```
-
-```{r}
-baseline_adults_ps <- subset_ps_func(baseline_ps,
-                            "!is.na(study) & age >= 17")
-
-baseline_adults_genus <- vizualize_collapse_dots(baseline_adults_ps, "Genus",
-                        id_col_name = "sample.id", cohort_col_name = "study",
-                        show_labels = FALSE, dot_spacing = 0.8)
-
-baseline_adults_species <- vizualize_collapse_dots(baseline_adults_ps, "Species",
-                        id_col_name = "sample.id", cohort_col_name = "study",
-                        show_labels = FALSE, dot_spacing = 0.8)
-```
-
-```{r}
-baseline_children <- plot_beta_correction("study != 'Vallet' & age < 17", 
-                     ord_method = "wunifrac",
-                     phylo_obj = baseline_ps,
-                     rare_depth = 900)
-```
-
-# No stratification
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none'", 
-                     ord_method = "bray",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-# Stratified by Age
-
-## Adults (N = 662)
-
-```{r}
-
-plot_beta_correction("!is.na(disease)& disease != 'none' & study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet')", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-
-```
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet')", 
-                     ord_method = "bray",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-## Children (N = 199)
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & !(study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet'))", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & !(study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet'))", 
-                     ord_method = "bray",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-# Stratified by before/after engraftment
-
-## Before engraftment (N = 442)
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & timepoint %in% c('pre-conditioning', 'conditioning', 'transplant', 'pre-engraftment')", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & !(timepoint %in% c('pre-conditioning', 'conditioning', 'transplant', 'pre-engraftment'))", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-# Stratified by age and timepoint
-
--   Adults: Artacho, Fujimoto, Jarosch, Liu, Vallet
-
--   Children: Ingham, Damico
-
-```{r}
-filtered_metadata <- filtered_ps@sam_data %>% as.data.frame()%>%
-  unclass()%>%as.data.frame()
-```
-
-```{r}
-sample_categories <- filtered_metadata %>%
-  mutate(is_member = ifelse(!is.na(disease) & disease == "none", FALSE, TRUE))%>%
-  mutate(Age_group = ifelse(study %in% c("Artacho", "Fujimoto", 
-                                      "Jarosch", "Liu", "Vallet"),
-                         "Adults", "Children"))%>%
-  select(sample.id, Age_group, timepoint, is_member)%>%
-  pivot_wider(id_cols = sample.id,
-              names_from = c(Age_group, timepoint),
-              values_from = is_member,
-              values_fill = FALSE,
-              names_glue = "{Age_group}_{timepoint}")
-
-names(sample_categories)
-```
-
-```{r}
-adults_preconditioning <- prune_samples(sample_categories$`Adults_pre-conditioning`, filtered_ps)
-debiasm_adults_preconditioning <- debiasm_correct(adults_preconditioning)
-
-adults_conditioning <- prune_samples(sample_categories$`Adults_conditioning`, filtered_ps)
-
-adults_transplant<- prune_samples(sample_categories$`Adults_transplant`, filtered_ps)
-
-adults_preengraftment <- prune_samples(sample_categories$`Adults_pre-engraftment`, filtered_ps)
-
-adults_engraftment <- prune_samples(sample_categories$`Adults_engraftment`, filtered_ps)
-
-adults_followup <- prune_samples(sample_categories$`Adults_follow-up`, filtered_ps)
-
-
-
-```
-
-```{r}
-children_preconditioning <- prune_samples(sample_categories$`Children_pre-conditioning`, filtered_ps)
-
-children_conditioning <- prune_samples(sample_categories$`Children_conditioning`, filtered_ps)
-
-children_transplant<- prune_samples(sample_categories$`Children_transplant`, filtered_ps)
-
-children_preengraftment <- prune_samples(sample_categories$`Children_pre-engraftment`, filtered_ps)
-
-children_engraftment <- prune_samples(sample_categories$`Children_engraftment`, filtered_ps)
-
-children_followup <- prune_samples(sample_categories$`Children_follow-up`, filtered_ps)
-```
-
-## Adults
-
-### Preconditioning (N-112)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = adults_preconditioning,
-                     rare_depth = 900
-                     )
-
-```
-
-### Conditioning (N=86)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = adults_conditioning,
-                     rare_depth = 900
-                     )
-```
-
-### Transplant (N=78)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = adults_transplant,
-                     rare_depth = 900
-                     )
-```
-
-### Pre-engraftment (N=92)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = adults_preengraftment,
-                     rare_depth = 900
-                     )
-```
-
-### Engraftment (N=103)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = adults_engraftment,
-                     rare_depth = 900
-                     )
-```
-
-### Follow-up (N = 191)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = adults_followup,
-                     rare_depth = 900
-                     )
-```
-
-## Children
-
-### Preconditioning (N=24)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = children_preconditioning,
-                     rare_depth = 900
-                     )
-
-```
-
-### Conditioning (N = 13)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = children_conditioning,
-                     rare_depth = 900
-                     )
-```
-
-### Transplant (N=11)
-
-```{r}
-# plot_beta_correction("study != 'random'", 
-#                      ord_method = "wunifrac",
-#                      phylo_obj = children_transplant,
-#                      rare_depth = 900
-#                      )
-```
-
-### Pre-engraftment (N = 26)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = children_preengraftment,
-                     rare_depth = 900
-                     )
-```
-
-### Engraftment (N = 24)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = children_engraftment,
-                     rare_depth = 900
-                     )
-```
-
-### Follow-up (N = 101)
-
-```{r}
-plot_beta_correction("study != 'random'", 
-                     ord_method = "wunifrac",
-                     phylo_obj = children_followup,
-                     rare_depth = 900
-                     )
-```
-
-# Stratified by age and engraftment
-
-## Adults
-
-### Before (N = 368)
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & timepoint %in% c('pre-conditioning', 'conditioning', 'transplant', 'pre-engraftment') & study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet')", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-### After (N = 294)
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & !(timepoint %in% c('pre-conditioning', 'conditioning', 'transplant', 'pre-engraftment')) & study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet')", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-## Children
-
-### Before (N = 74)
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & timepoint %in% c('pre-conditioning', 'conditioning', 'transplant', 'pre-engraftment') & !(study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet'))", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
-```
-
-### After (N = 125)
-
-```{r}
-plot_beta_correction("!is.na(disease)& disease != 'none' & !(timepoint %in% c('pre-conditioning', 'conditioning', 'transplant', 'pre-engraftment')) & !(study %in% c('Artacho', 'Fujimoto', 'Liu', 'Vallet'))", 
-                     ord_method = "wunifrac",
-                     phylo_obj = filtered_ps,
-                     rare_depth = 900
-                     )
 ```

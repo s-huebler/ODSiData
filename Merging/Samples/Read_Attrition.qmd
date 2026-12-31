@@ -380,3 +380,92 @@ plot_attrition_func(df_long, flip_vertical = TRUE)
 plot_attrition_func(df_long, flip_vertical = TRUE)
 plot_attrition_func(df_long, flip_vertical = TRUE, log_reads = TRUE)
 ```
+
+# Loss per step
+
+```{r}
+step_cols   <- names(step_lookup)          # input, trimmed, ..., mapped
+step_labels <- unname(step_lookup)
+
+# --- Per-sample loss at each step --------------------------------------------
+attrition <- read_counts %>%
+  pivot_longer(all_of(step_cols), names_to = "step_col", values_to = "reads") %>%
+  mutate(step_col = factor(step_col, levels = step_cols)) %>%
+  arrange(sample.id, step_col) %>%
+  group_by(sample.id) %>%
+  # The previous step is the last step with a count, so one empty stage
+  # doesn't blank out the loss at the stage after it.
+  mutate(reads_filled = reads) %>%
+  fill(reads_filled, .direction = "down") %>%
+  mutate(
+    prev_reads = dplyr::lag(reads_filled),
+    input_reads = dplyr::first(reads),
+    # Stages listed in stages_imputed were copied forward from the previous
+    # stage. Their "loss" of 0 is not real, so set it to NA.
+    imputed = str_detect(coalesce(stages_imputed, ""),
+                         paste0("(^|;)", step_col, "(;|$)")),
+    step_loss = if_else(!imputed & !is.na(reads) & prev_reads > 0,
+                        1 - reads / prev_reads, NA_real_),
+    retained  = if_else(input_reads > 0, reads_filled / input_reads, NA_real_)
+  ) %>%
+  ungroup() %>%
+  mutate(step  = factor(step_lookup[as.character(step_col)], levels = step_labels),
+         study = factor(study, levels = studies))
+
+# --- Median and IQR per study and step ----------------------------------------
+# Summary columns get new names so summarise() can't shadow the source columns.
+loss_summary <- attrition %>%
+  filter(step_col != "input") %>%
+  group_by(study, step) %>%
+  summarise(n_samples = sum(!is.na(step_loss)),
+            loss_med  = median(step_loss, na.rm = TRUE),
+            loss_q1   = quantile(step_loss, 0.25, na.rm = TRUE),
+            loss_q3   = quantile(step_loss, 0.75, na.rm = TRUE),
+            .groups = "drop") %>%
+  filter(n_samples > 0)   # drops steps a study doesn't have
+
+ret_summary <- attrition %>%
+  group_by(study, step) %>%
+  summarise(ret_med = median(retained, na.rm = TRUE),
+            ret_q1  = quantile(retained, 0.25, na.rm = TRUE),
+            ret_q3  = quantile(retained, 0.75, na.rm = TRUE),
+            .groups = "drop")
+
+# --- Plots ----------------------------------------------------------------------
+dodge <- position_dodge(width = 0.75)
+
+p_loss <- ggplot(loss_summary,
+                 aes(x = step, y = loss_med, colour = study)) +
+  geom_pointrange(aes(ymin = loss_q1, ymax = loss_q3),
+                  position = dodge, size = 0.25, linewidth = 0.6) +
+  scale_y_continuous(labels = scales::percent) +
+  expand_limits(y = 0) +
+  scale_colour_manual(values = study_colors, name = "Study") +
+  labs(x = NULL, y = "Reads lost at step\n(% of previous step)") +
+  theme_bw()
+
+p_ret <- ggplot(ret_summary,
+                aes(x = step, y = ret_med, colour = study, fill = study, group = study)) +
+  geom_ribbon(aes(ymin = ret_q1, ymax = ret_q3), alpha = 0.12, colour = NA) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 1.4) +
+  scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
+  scale_colour_manual(values = study_colors, name = "Study") +
+  scale_fill_manual(values = study_colors, name = "Study") +
+  labs(x = "Pipeline step", y = "Reads retained\n(% of input)") +
+  theme_bw()
+
+p_attrition <- (p_loss / p_ret) +
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    title    = "Read attrition by pipeline step",
+    subtitle = "Median across samples; bars and bands are the 0.25 to 0.75 quantiles. Imputed stages excluded from step loss."
+  )
+p_attrition
+
+# --- Same numbers as a table: median [IQR] % lost, study x step ---------------
+loss_summary %>%
+  mutate(lbl = sprintf("%.0f%% [%.0f, %.0f]", 100 * loss_med, 100 * loss_q1, 100 * loss_q3)) %>%
+  select(study, step, lbl) %>%
+  pivot_wider(names_from = step, values_from = lbl)
+```

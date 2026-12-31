@@ -1822,3 +1822,65 @@ cyclosporine 9 / tacrolimus 1 (E).
     draft); NA for now.
 - Per-study sheet `Spindelboeck`: fill `harmonized_name` /
   `harmonized_values` for the sources above.
+
+---
+
+## 2026-12-31 — Spindelboeck approximate sample days, manual exclusion of patient H
+
+**Decision.** Two new target columns. `sample_day_rel_transplant_approx`
+(days, relative to transplant) is filled only where the source has no exact
+day, so a non-NA value always means approximate. `manual_exclude` is `1` for
+every sample of a patient listed in `manual_exclusions`, `0` otherwise, and
+`Merging_Metadata.qmd` folds it into `exclude`.
+
+**Why.** All 37 retained (`exclude == FALSE`) Spindelboeck samples precede the
+first FMT, and the deposit gives those only a "<N" bound, so none had a day.
+Patient H is excluded by Sophie because the timeline (aGVHD onset day 465,
+first FMT day 487) is so different from any other patient's.
+
+### Per-study rules
+
+| Study | Rule | Source columns |
+|---|---|---|
+| Spindelboeck, pre-treatment (20 runs) | Day read off Fig. 1, first point of the observed-species line: A 27, B 45, C 75, D 31, E 40, F 130, G 137, H 468, I 20, J 72 | `Time_approx` |
+| Spindelboeck, pre-FMT1 (17 runs) | Day of the first FMT | `Time_approx` |
+| Spindelboeck, patient H | `manual_exclude` = 1 (22 recipient runs) | `Patient` |
+| Every other study | approx NA; `manual_exclude` 0 | none |
+
+### Decisions taken along the way
+
+- **Accuracy about +/- 2 days.** Fig. 1 was measured against its own axis ticks.
+  Where the same line has a recorded day it agrees (A day 40, E day 54), except
+  F, whose panel runs about 2 days late (150 drawn, 148 recorded). F was left at
+  130; every plausible value is follow-up.
+- **That the first two points are the pre-treatment and pre-FMT1 samples is an
+  inference** from their order and position; the paper does not label them.
+- **Patient I keeps the +14 correction (Sophie, 2026-12-31).** Fig. 1 draws the
+  sample at day 6; 6 + 14 = 20, after I's recorded onset on day 18. This moves
+  I's two pre-treatment runs from "follow-up" to "engraftment". Day 21 would be
+  "follow-up", so the label is within the reading error of the boundary.
+- **Timepoint for "<N" rows** now comes from the approximate day where there is
+  one. Only I's two runs change. This replaces the 2026-12-07 rule that every
+  "<N" row is "follow-up" by design. The 49 rows for pre-FMT2 and later have no
+  approximate day, stay "follow-up", and are excluded anyway.
+- **`sample_day_rel_transplant` is unchanged** (still NA for "<N" rows), so the
+  `_current` GVHD outcomes are unchanged.
+- **`read_tsv()` needs `guess_max = Inf`** for `merged_metadata.tsv`. The approx
+  column is NA for the first 1000 rows, so it is otherwise guessed logical and
+  all 37 values are lost. Set in `Functions/build_phyloseq.R` and in
+  `Merging_Metadata.qmd`.
+
+### Verification
+
+`test_harmonize_gvhd_metadata.R` against the nine real files: ALL TESTS PASSED.
+Rebuilding `merged_metadata.tsv` changes, apart from the two new columns, only
+H's 4 retained runs (`exclude` FALSE to TRUE, `followup_cohort` 1 to 0) and I's
+2 pre-treatment runs (`timepoint`). Retained Spindelboeck: 33 runs, 9 patients.
+
+**Workbook edits still owed.**
+
+- `Canonical_Schema`, `Coverage`: rows for `sample_day_rel_transplant_approx`
+  and `manual_exclude`.
+- `Value_Map` (Spindelboeck): `Time_approx` -> `sample_day_rel_transplant_approx`;
+  replace the "<N" -> "follow-up" rule for `timepoint`.
+- Per-study sheet `Spindelboeck`: new row for `Time_approx`.

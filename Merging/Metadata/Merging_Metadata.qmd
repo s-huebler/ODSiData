@@ -74,6 +74,7 @@ harmonized_meta %>%
 expected_empty <- c(
   "duplicate_sample_ids", "missing_sample_ids",
   "invalid_binary_values", "invalid_timepoint_values",
+  "approx_day_conflicts",
   "unmasked_event_days", "organ_without_agvhd",
   "person_conflicts",
   "noncanonical_conditioning_intensity_values",
@@ -291,7 +292,7 @@ print(gvhd_out$conflicts, n = Inf)
 
 # Exclude
 
--   Exclude donors, control, and any samples that occur after FMT
+-   Exclude donors, control, any samples that occur after FMT, and patients excluded by hand (`manual_exclusions` in `harmonize_gvhd_metadata.R`; Spindelboeck patient H)
 
 ```{r}
 spindelboeck_post_fmt_ids <- spindelboeck_raw %>%
@@ -307,7 +308,8 @@ spindelboeck_post_fmt_ids <- spindelboeck_raw %>%
 harmonized_meta <- harmonized_meta %>%
   mutate(
     exclude = sample_source %in% c("donor", "control") |
-              (study == "Spindelboeck" & `sample-id` %in% spindelboeck_post_fmt_ids)
+              (study == "Spindelboeck" & `sample-id` %in% spindelboeck_post_fmt_ids) |
+              manual_exclude == "1"
   ) %>%
   relocate(exclude, .after = sample_source)
 ```
@@ -380,5 +382,6 @@ write_tsv(person_crosswalk,
 # Reading in
 
 ```{r}
-harmonized_meta <- read_tsv("~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv")
+# guess_max = Inf, or sample_day_rel_transplant_approx is guessed logical and read as NA.
+harmonized_meta <- read_tsv("~/Documents/ODSi/ODSiData/Merging/merged_metadata.tsv", guess_max = Inf)
 ```

@@ -109,11 +109,14 @@ check("conditioning_tbi is in binary_outcome_cols",
       "conditioning_tbi" %in% binary_outcome_cols)
 check("conditioning_serotherapy is in binary_outcome_cols",
       "conditioning_serotherapy" %in% binary_outcome_cols)
-check("conditioning_intensity immediately follows sample_day_rel_transplant",
+check("sample_day_rel_transplant, its approx column, then conditioning_intensity",
       {
-        idx <- match(c("sample_day_rel_transplant", "conditioning_intensity"), target_cols)
-        all(!is.na(idx)) && idx[2] == idx[1] + 1L
+        idx <- match(c("sample_day_rel_transplant", "sample_day_rel_transplant_approx",
+                       "conditioning_intensity"), target_cols)
+        all(!is.na(idx)) && all(diff(idx) == 1L)
       })
+check("manual_exclude is a target column and a validated binary",
+      "manual_exclude" %in% target_cols && "manual_exclude" %in% binary_outcome_cols)
 check("conditioning block (4 cols) precedes gvhd_prophylaxis",
       match("conditioning_serotherapy", target_cols) <
         match("gvhd_prophylaxis", target_cols))
@@ -267,7 +270,7 @@ if (!all(file.exists(full))) {
   for (nm in c("duplicate_sample_ids", "missing_sample_ids",
                "invalid_binary_values", "invalid_timepoint_values",
                "unmasked_event_days", "organ_without_agvhd",
-               "person_conflicts")) {
+               "approx_day_conflicts", "person_conflicts")) {
     ok <- nrow(qa[[nm]]) == 0
     check(sprintf("QA %s is empty", nm), ok)
     if (!ok) print(head(as.data.frame(qa[[nm]]), 10))
@@ -1120,7 +1123,7 @@ if (!all(file.exists(full))) {
         "conditioning_serotherapy" %in% binary_outcome_cols)
   check("conditioning block placed after sample_day_rel_transplant and before gvhd_prophylaxis",
         {
-          idx <- match(c("sample_day_rel_transplant",
+          idx <- match(c("sample_day_rel_transplant_approx",
                          "conditioning_intensity", "conditioning_regimen",
                          "conditioning_tbi", "conditioning_serotherapy",
                          "gvhd_prophylaxis"),
@@ -1557,12 +1560,48 @@ if (!all(file.exists(full))) {
         })
 
   # --- Spindelboeck timing --------------------------------------------------
-  check("Spindelboeck '<N' rows: 86, day NA, timepoint 'follow-up'",
+  check("Spindelboeck '<N' rows: 86, day NA, 'follow-up' except I's 2 pre-treatment runs",
         {
           lt <- grepl("^<", raw$spindelboeck$Time) & raw$spindelboeck$sample_type == "patient"
-          sum(lt) == 86L &&
+          i_pre <- raw$spindelboeck$Patient %in% "I" &
+            grepl("pre-treatment", raw$spindelboeck$sample_title)
+          sum(lt) == 86L && sum(i_pre) == 2L &&
             all(is.na(spin$sample_day_rel_transplant[lt])) &&
-            all(spin$timepoint[lt] == "follow-up")
+            all(spin$timepoint[lt & !i_pre] == "follow-up") &&
+            all(spin$timepoint[i_pre] == "engraftment")
+        })
+  check("Spindelboeck approx day: exactly the 37 patient rows before the first FMT",
+        {
+          pre1 <- raw$spindelboeck$sample_type == "patient" &
+            grepl("pre-treatment|pre-FMT1", raw$spindelboeck$sample_title)
+          sum(pre1) == 37L &&
+            identical(!is.na(spin$sample_day_rel_transplant_approx), pre1)
+        })
+  check("Spindelboeck approx day lies between aGVHD onset and the '<N' bound",
+        {
+          a  <- !is.na(spin$sample_day_rel_transplant_approx)
+          d  <- as.numeric(spin$sample_day_rel_transplant_approx[a])
+          ub <- as.numeric(sub("^<", "", raw$spindelboeck$Time[a]))
+          all(d >= as.numeric(spin$agvhd_day_rel_transplant[a])) && all(d <= ub)
+        })
+  check("Spindelboeck patient I pre-treatment approx day is 20 (Fig. 1 day 6 + 14)",
+        all(spin$sample_day_rel_transplant_approx[
+          raw$spindelboeck$Patient %in% "I" &
+            grepl("pre-treatment", raw$spindelboeck$sample_title)] == "20"))
+  check("approx day is NA for every other study",
+        all(is.na(md$sample_day_rel_transplant_approx[md$study != "Spindelboeck"])))
+  check("harmonize_spindelboeck stops when Time_approx is missing",
+        inherits(try(harmonize_spindelboeck(
+          raw$spindelboeck[setdiff(names(raw$spindelboeck), "Time_approx")],
+          res$person_crosswalk), silent = TRUE), "try-error"))
+
+  # --- manual exclusions ----------------------------------------------------
+  check("manual_exclude is 1 for exactly Spindelboeck patient H's recipient rows",
+        {
+          h <- raw$spindelboeck$`sample-id`[raw$spindelboeck$Patient %in% "H" &
+                                              raw$spindelboeck$sample_type == "patient"]
+          length(h) > 0 && setequal(md$`sample-id`[md$manual_exclude == "1"], h) &&
+            all(md$manual_exclude %in% c("0", "1"))
         })
   check("Spindelboeck numeric Time rows map day = Time and timepoint via shared rule",
         {

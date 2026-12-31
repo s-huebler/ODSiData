@@ -42,6 +42,10 @@ target_cols <- c(
   # "control" is used only for the Ingham blank extraction control (ERR2666947).
   "sample_source",
   "timepoint",
+  # manual_exclude is "1" for every sample of a patient removed by hand (see
+  # manual_exclusions), "0" otherwise. Merging_Metadata.qmd folds it into
+  # `exclude`, together with donors, controls and samples after the first FMT.
+  "manual_exclude",
   "sex",
   "age",
   "disease",
@@ -50,6 +54,10 @@ target_cols <- c(
   "transplant_date",
   "sample_date",
   "sample_day_rel_transplant",
+  # Approximate day (days, relative to transplant), filled only where the
+  # source has no exact day, so a non-NA value here always means approximate.
+  # Never copied into sample_day_rel_transplant. Spindelboeck only.
+  "sample_day_rel_transplant_approx",
   # Conditioning. The preparative regimen given before graft infusion, captured
   # on four axes: intensity (MAC/RIC/NMA), drug combination (sorted token
   # string), TBI flag, and serotherapy flag.
@@ -109,6 +117,7 @@ target_cols <- c(
 
 # Every column that must contain only "1", "0" or NA.
 binary_outcome_cols <- c(
+  "manual_exclude",
   "conditioning_tbi", "conditioning_serotherapy",
   "agvhd", "gut_gvhd", "skin_gvhd", "liver_gvhd", "cgvhd",
   "anc_engraftment", "platelet_engraftment",
@@ -160,6 +169,13 @@ person_prefixes <- c(
   jarosch      = "Jarosch",
   orberg       = "Orberg",
   spindelboeck = "Spindelboeck"
+)
+
+# Patients removed by hand. source_person is the patient code in the study's
+# source metadata. Every sample of the patient gets manual_exclude = "1".
+manual_exclusions <- tribble(
+  ~study,         ~source_person, ~reason,
+  "Spindelboeck", "H",            "aGVHD onset day 465, first FMT day 487; far outside every other patient's timeline (Sophie, 2026-12-31)"
 )
 
 # Coerce to character, add any missing target columns as NA, and order columns.
@@ -1979,11 +1995,16 @@ harmonize_orberg <- function(df, person_crosswalk) {
 #
 # Days:
 #   - Time is either an exact integer day or "<N" (86 rows, N 35-525).
-#     Numeric Time -> harmonize_timepoint(day). "<N" rows: day NA, timepoint
-#     "follow-up" — all N >= 35 so harmonize_timepoint(N-1) is follow-up
-#     for every bound, and the design places post-FMT1 samples after aGVHD
-#     onset so the lower bound cannot realistically land before follow-up
-#     either. Donor rows have no Time and get timepoint "pre-conditioning".
+#     Numeric Time -> harmonize_timepoint(day). "<N" rows keep day NA.
+#   - Time_approx is an approximate day for the 37 "<N" rows taken before the
+#     first FMT (pre-treatment: read off the paper's Fig. 1; pre-FMT1: the
+#     first FMT day). It goes to sample_day_rel_transplant_approx and sets
+#     timepoint through the shared rule. All are "follow-up" except patient
+#     I's two pre-treatment runs (day 20 after the +14 correction), which are
+#     "engraftment" (changed 2026-12-31).
+#   - The other 49 "<N" rows (pre-FMT2 and later) have no approximate day and
+#     stay "follow-up": they follow a first FMT at day 35 or later.
+#   - Donor rows have no Time and get timepoint "pre-conditioning".
 #   - Patient E had two allogeneic HSCTs; day 0 is the second. The TSV's
 #     days are already relative to E's second HSCT (see the 2026-12-03
 #     bullet in CLAUDE.md) and are used as recorded.
@@ -2018,12 +2039,18 @@ harmonize_spindelboeck <- function(df, person_crosswalk) {
   time_num <- suppressWarnings(as.numeric(time_raw))
   is_upper_bound <- !is.na(time_raw) & str_starts(time_raw, "<")
   sample_day_spindel <- if_else(is_upper_bound, NA_real_, time_num)
-  # Donors: pre-conditioning. Upper bounds: follow-up by design (every N
-  # in the TSV is >= 35, so the upper bound is in follow-up; the paper's
-  # post-FMT design puts the lower bound there as well). Numeric days go
-  # through the shared rule.
+  # Approximate day, present only for "<N" rows taken before the first FMT.
+  if (!"Time_approx" %in% names(df)) {
+    stop("Spindelboeck metadata has no Time_approx column. Re-run ",
+         "Spindelboek2021/Metadata/Parsing_metadata.qmd.", call. = FALSE)
+  }
+  sample_day_approx_spindel <- as_num(df[["Time_approx"]])
+  # Donors: pre-conditioning. Approximate days go through the shared rule.
+  # Remaining upper bounds are pre-FMT2 or later, so follow-up. Numeric days
+  # go through the shared rule.
   sample_timepoint_spindel <- case_when(
     is_donor         ~ "pre-conditioning",
+    !is.na(sample_day_approx_spindel) ~ harmonize_timepoint(sample_day_approx_spindel),
     is_upper_bound   ~ "follow-up",
     TRUE              ~ harmonize_timepoint(sample_day_spindel)
   )
@@ -2142,11 +2169,16 @@ harmonize_spindelboeck <- function(df, person_crosswalk) {
                               study_labels[["spindelboeck"]]),
       sample_source = sample_source_spindel,
       timepoint = sample_timepoint_spindel,
+      manual_exclude = harmonize_binary(
+        spindelboeck_person_key(df) %in%
+          manual_exclusions$source_person[manual_exclusions$study == study_labels[["spindelboeck"]]]
+      ),
       sex = sex_spindel,
       age = as_num(.data[["age"]]),
       disease = harmonize_disease(disease_source_key_for(df, "spindelboeck"),
                                    "spindelboeck", donor = is_donor),
       sample_day_rel_transplant = sample_day_spindel,
+      sample_day_rel_transplant_approx = sample_day_approx_spindel,
       gvhd_prophylaxis = gvhd_prophylaxis_spindel,
       gvhd_prophylaxis_cni = gvhd_prophylaxis_cni_spindel,
       agvhd = agvhd_sp,
@@ -2640,6 +2672,13 @@ build_qa <- function(metadata, raw = list()) {
     filter(!is.na(timepoint), !timepoint %in% timepoint_levels) %>%
     arrange(study, timepoint)
 
+  # An approximate day must never sit beside an exact one. Empty when correct.
+  approx_day_conflicts <- metadata %>%
+    filter(!is.na(sample_day_rel_transplant),
+           !is.na(sample_day_rel_transplant_approx)) %>%
+    select(`sample-id`, study, sample_day_rel_transplant,
+           sample_day_rel_transplant_approx)
+
   missing_timepoint_samples <- metadata %>%
     filter(is.na(timepoint)) %>%
     select(`sample-id`, study, sample_day_rel_transplant)
@@ -2763,6 +2802,7 @@ build_qa <- function(metadata, raw = list()) {
     sample_date_mismatches = sample_date_mismatches,
     invalid_binary_values = invalid_binary_values,
     invalid_timepoint_values = invalid_timepoint_values,
+    approx_day_conflicts = approx_day_conflicts,
     missing_timepoint_samples = missing_timepoint_samples,
     timepoint_by_study = timepoint_by_study,
     unmasked_event_days = unmasked_event_days,
@@ -2864,6 +2904,8 @@ harmonize_all <- function(
     harmonize_vallet(vallet_raw, person_crosswalk),
     !!!round2_frames
   ) %>%
+    # Studies with no manual exclusion: "0", not NA.
+    mutate(manual_exclude = coalesce(manual_exclude, "0")) %>%
     select(all_of(target_cols))
 
   qa <- build_qa(metadata, raw = list(
