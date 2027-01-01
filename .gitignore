@@ -50,3 +50,6 @@ manuscript/*.log
 /MetaAnalysis/runs/*/results_test/
 /MetaAnalysis/runs/*/report.html
 /MetaAnalysis/runs/*/*.log
+
+# Rebuilt by MetaAnalysis/build_index.R (chpc/meta.sh's follow-up job)
+/MetaAnalysis/index.html

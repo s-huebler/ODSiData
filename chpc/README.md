@@ -244,6 +244,55 @@ policy). DEBIAS-M fits in particular must never start inside a Slurm job;
 fit locally, then rsync `Correcting/DebiasM/saved/` to CHPC before
 submitting.
 
+## MetaAnalysis reports — Slurm submission (`meta.sh`)
+
+`chpc/meta.sh` is the sibling of `submit.sh` / `merge.sh` for the
+MetaAnalysis pipeline. It submits one Slurm array with one task per run
+(`chpc/jobs/10_meta_report.slurm`), plus a small follow-up job with an
+`afterany` dependency that rebuilds `MetaAnalysis/index.html`
+(`chpc/jobs/10_meta_index.slurm`).
+
+```
+# on CHPC, from the repo root
+./chpc/meta.sh <run> [<run> ...]       # named runs
+./chpc/meta.sh --pending               # runs missing any result file or report.html
+./chpc/meta.sh --all                   # every run with a params.R
+```
+
+Options:
+
+| option | effect |
+|---|---|
+| `--stage all\|fit\|render` | which step(s) to run (default: `all`) |
+| `--force` | pass `--force` to `run_fit.R`; otherwise `--if-needed` |
+| `--dry-run` | print the `sbatch` commands without submitting |
+
+Defaults — each overridable on the command line — target
+`notchpeak-shared-short` (8 cores, 24G, 2h, at most 2 tasks running at once):
+
+| env var | default |
+|---|---|
+| `META_CLUSTER` | `notchpeak` |
+| `META_ACCOUNT` | `notchpeak-shared-short` |
+| `META_PARTITION` | `notchpeak-shared-short` |
+| `META_CORES` | `8` |
+| `META_MEM` | `24G` |
+| `META_TIME` | `02:00:00` |
+| `META_THROTTLE` | `2` |
+
+The driver refuses an unknown run name, a missing `params.R`, or an empty
+list (so `--pending` with nothing stale is a hard stop, not a silent
+submission). For runs with `correction = "debiasm"`, it reads `subcohort`
+and `outcome` from `params.R` with `sed` — never R on the login node — and
+stops if `Correcting/DebiasM/saved/<Cohort>/Original_Objective/<outcome>/
+corrected.rds` is missing. DEBIAS-M fits are **never** started inside a
+Slurm job.
+
+The run list for each submission is written to a unique file under
+`chpc/logs/meta_runs.XXXXXX.txt`; the array job reads its assigned run from
+line `SLURM_ARRAY_TASK_ID`. Per-task TMPDIR lives at
+`$WORK_BASE/tmp/meta_<jobid>_<taskid>` and is removed on exit.
+
 ## Merge phase — cohort assembly (`merge.sh`)
 
 After every study has finished `map` (`06_gg2_map.slurm`), the merge phase

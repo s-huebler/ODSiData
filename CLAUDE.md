@@ -143,6 +143,9 @@ cat > .git/info/sparse-checkout <<'EOF'
 /chpc/
 /Greengenes2/
 /Merging/
+/Functions/
+/MetaAnalysis/
+/AnalyticCohort/*_ps.RData
 /Artacho2024/RawData/
 /Artacho2024/Metadata/
 /Artacho2024/QiimeData/
@@ -214,6 +217,11 @@ Rules for this prompt:
   tracks, or `reapply` will materialize nothing — flag this if the study is new to the repo.
 - `/Merging/` is a prefix match and covers the whole tree, including the new
   `Merging/Samples/` and `Merging/Metadata/` subfolders — no pattern change needed.
+- **The MetaAnalysis pipeline needs `/Functions/` (sourced by every R script),
+  `/MetaAnalysis/` (the pipeline itself), and `/AnalyticCohort/*_ps.RData`
+  (the four prepared sub-cohort phyloseq objects that `run_fit.R` loads).**
+  Everything else under `AnalyticCohort/` stays local. If the MetaAnalysis
+  pipeline grows a new dependency on another top-level folder, add it here.
 
 ## Known gotchas
 
