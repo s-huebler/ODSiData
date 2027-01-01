@@ -1,0 +1,617 @@
+---
+title: "MaAsLin3 run report"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    code-fold: true
+    fig-align: center
+params:
+  run_dir: "unset"
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+#| include: false
+suppressPackageStartupMessages({
+  library(phyloseq)
+  library(dplyr)
+  library(tidyr)
+  library(tibble)
+  library(ggplot2)
+  library(ggExtra)
+  library(knitr)
+  library(grid)
+})
+
+root <- Sys.getenv("ODSI_ROOT",
+                   unset = path.expand("~/Documents/ODSi/ODSiData"))
+source(file.path(root, "Functions", "study_colors.R"))
+source(file.path(root, "Functions", "beta_pipe.R"))
+source(file.path(root, "Functions", "color_tips_alt.R"))
+source(file.path(root, "Functions", "persistence_tree.R"))
+
+mi       <- readRDS(file.path(params$run_dir, "results", "model_input.rds"))
+results  <- mi$results
+prepared <- mi$prepared
+p        <- mi$params
+outcome  <- p$outcome
+olab     <- p$outcome_label
+
+# Rank order from fine to coarse, as fit and stored.
+rank_levels <- names(prepared$ps_by_rank)
+
+# ---- Helpers copied from Correcting/visualizing_correction.qmd ------------
+run_beta_pipe <- function(ps, title, outcome_col, seed = p$seed) {
+  n_dropped <- 0
+  set.seed(seed)
+  plot <- withCallingHandlers(
+    beta_pipe(ps, ord_method = "bray", norm_method = "identity",
+              title_str = title, label_corner = "tl",
+              shape_var = outcome_col, shape_name = olab),
+    warning = function(w) {
+      msg <- conditionMessage(w)
+      if (grepl("^Removed [0-9]+ row.*geom_point", msg)) {
+        n_dropped <<- max(n_dropped,
+                          as.integer(sub("^Removed ([0-9]+) row.*", "\\1", msg)))
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  list(plot = plot, n_dropped = n_dropped)
+}
+
+draw_pair <- function(before, after) {
+  grid.newpage()
+  pushViewport(viewport(x = 0.25, width = 0.49, height = 0.97))
+  grid.draw(before)
+  popViewport()
+  pushViewport(viewport(x = 0.75, width = 0.49, height = 0.97))
+  grid.draw(after)
+  popViewport()
+}
+
+to_rel_abund <- function(ps) {
+  transform_sample_counts(ps,
+                          function(x) if (sum(x) > 0) x / sum(x) else x)
+}
+
+is_unassigned_lbl <- function(x) {
+  grepl(" \\(unassigned [A-Za-z]+\\)$|^Unassigned ", as.character(x))
+}
+```
+
+```{r title-update}
+#| include: false
+# Use the run folder name as the title, since YAML title is fixed at render time.
+```
+
+# `r basename(params$run_dir)` — `r olab`
+
+**Correction:** `r p$correction`  •  **Sub-cohort:** `r p$subcohort`  •  **Outcome:** `r outcome`
+
+# 1. Run settings
+
+```{r settings-table}
+settings <- tibble::tibble(
+  Setting = c("Sub-cohort", "Outcome", "Outcome label", "Correction",
+              "Adjust for depth", "Min prevalence", "Min studies",
+              "Fixed covariates", "Random effects",
+              "Small random effects", "Refit correction", "Seed",
+              "Normalization", "Transform", "Beta distance"),
+  Value = c(p$subcohort, p$outcome, p$outcome_label, p$correction,
+            as.character(p$adjust_depth),
+            as.character(p$min_prevalence),
+            as.character(p$min_studies),
+            if (length(p$fixed)) paste(p$fixed, collapse = ", ") else "(none)",
+            if (length(p$random)) paste(p$random, collapse = ", ") else "(none)",
+            as.character(p$small_random_effects),
+            as.character(p$refit_correction),
+            as.character(p$seed),
+            prepared$correction$normalization,
+            prepared$correction$transform,
+            prepared$correction$beta_distance)
+)
+knitr::kable(settings, caption = "Run parameters")
+```
+
+**Model formula:** `` `r mi$formula` ``
+
+# 2. Studies and samples
+
+```{r samples-and-people}
+sd_model <- as(sample_data(prepared$ps_by_rank$ASV), "data.frame")
+
+samples_by_study <- sd_model %>%
+  dplyr::group_by(study) %>%
+  dplyr::summarise(samples = dplyr::n(),
+                   people  = dplyr::n_distinct(person),
+                   .groups = "drop") %>%
+  dplyr::arrange(study)
+
+samples_by_study_total <- dplyr::bind_rows(
+  samples_by_study,
+  tibble::tibble(study = "Total",
+                 samples = sum(samples_by_study$samples),
+                 people  = sum(samples_by_study$people))
+)
+knitr::kable(samples_by_study_total,
+             caption = "Studies, samples and people in the fitted model.")
+```
+
+```{r sample-drops}
+drops_outcome_fixed <- prepared$sample_losses
+if (length(prepared$samples_dropped_at_filter)) {
+  sd_pre <- as(sample_data(prepared$ps_asv_prefilt_uncorrected), "data.frame")
+  drop_rows <- sd_pre[prepared$samples_dropped_at_filter, , drop = FALSE]
+  prev_drops <- tibble::tibble(study  = as.character(drop_rows$study),
+                               reason = "prevalence_filter") %>%
+    dplyr::count(study, reason, name = "n")
+  drops_all <- dplyr::bind_rows(drops_outcome_fixed, prev_drops)
+} else {
+  drops_all <- drops_outcome_fixed
+}
+
+if (!nrow(drops_all)) {
+  cat("No samples were dropped by the outcome/fixed-term filter or the ",
+      "prevalence filter.\n")
+} else {
+  knitr::kable(dplyr::arrange(drops_all, reason, study),
+               caption = "Samples dropped after the sub-cohort was loaded.")
+}
+```
+
+# 3. Outcome by study
+
+```{r outcome-by-study}
+outcome_chr <- as.character(sd_model[[outcome]])
+
+changes_within_person <- sd_model %>%
+  dplyr::group_by(person) %>%
+  dplyr::summarise(n_vals = dplyr::n_distinct(na.omit(outcome_chr[match(person, sd_model$person)])),
+                   .groups = "drop")
+# simpler and correct: group by person and count distinct outcome values
+by_person <- sd_model %>%
+  dplyr::mutate(outcome_val = outcome_chr) %>%
+  dplyr::group_by(study, person) %>%
+  dplyr::summarise(n_vals = dplyr::n_distinct(na.omit(outcome_val)),
+                   any_pos = any(outcome_val == "1", na.rm = TRUE),
+                   any_neg = any(outcome_val == "0", na.rm = TRUE),
+                   changed = dplyr::n_distinct(na.omit(outcome_val)) > 1,
+                   .groups = "drop")
+
+show_changes <- any(by_person$changed)
+
+outcome_tbl <- by_person %>%
+  dplyr::group_by(study) %>%
+  dplyr::summarise(
+    `people without` = sum(any_neg & !changed),
+    `people with`    = sum(any_pos & !changed),
+    `changing`       = sum(changed),
+    .groups = "drop"
+  ) %>%
+  dplyr::left_join(samples_by_study %>% dplyr::select(study, samples),
+                   by = "study") %>%
+  dplyr::arrange(study)
+
+outcome_tbl <- dplyr::bind_rows(
+  outcome_tbl,
+  tibble::tibble(study = "Total",
+                 `people without` = sum(outcome_tbl$`people without`),
+                 `people with`    = sum(outcome_tbl$`people with`),
+                 `changing`       = sum(outcome_tbl$changing),
+                 samples          = sum(outcome_tbl$samples))
+)
+if (!show_changes) outcome_tbl$changing <- NULL
+
+knitr::kable(outcome_tbl,
+             caption = paste0(
+               "People and samples by ", olab,
+               if (show_changes)
+                 " status. 'Changing' counts people whose status changed across their samples."
+               else ". No person's status changed across their samples."))
+```
+
+# 4. Beta diversity
+
+```{r beta-pipe}
+#| fig-width: 14
+#| fig-height: 7
+ps_before <- to_rel_abund(prepared$ps_asv_prefilt_uncorrected)
+ps_after  <- if (p$correction == "none") NULL else prepared$ps_asv_prefilt
+
+invisible(capture.output({
+  before <- run_beta_pipe(ps_before,
+                          paste0(p$subcohort, ", uncorrected"), outcome)
+  after  <- if (!is.null(ps_after))
+    run_beta_pipe(ps_after,
+                  paste0(p$subcohort, ", ", p$correction),
+                  outcome) else NULL
+}))
+
+if (is.null(after)) {
+  print(before$plot)
+  cat("\n\nPoints outside the plot limits: ", before$n_dropped, ".\n",
+      sep = "")
+} else {
+  draw_pair(before$plot, after$plot)
+  cat("\n\nPoints outside the plot limits: ",
+      before$n_dropped, " before, ",
+      after$n_dropped, " after.\n", sep = "")
+}
+```
+
+# 5. Taxa by study
+
+```{r dot-trees-prep}
+#| include: false
+# For each rank: ASVs whose lineage label at that rank is a model taxon.
+# vizualize_collapse_dots' tax_glom() internally drops ASVs with NA at the
+# rank, which is why the trees leave out unassigned groups.
+build_rank_ps <- function(rank_name) {
+  model_taxa <- taxa_names(prepared$ps_by_rank[[rank_name]])
+  if (rank_name == "ASV") {
+    asvs <- model_taxa
+  } else {
+    lin <- prepared$lineage
+    asvs <- lin$feature[lin[[rank_name]] %in% model_taxa]
+  }
+  asvs <- intersect(asvs, taxa_names(prepared$ps_asv_prefilt_uncorrected))
+  phyloseq::prune_taxa(asvs, prepared$ps_asv_prefilt_uncorrected)
+}
+
+dot_tree <- function(rank_name) {
+  ps_r <- build_rank_ps(rank_name)
+  # Silence vizualize_collapse_dots' own print()s without losing the ggplot.
+  tf <- tempfile(); sink(tf); on.exit({ sink(); unlink(tf) }, add = TRUE)
+  suppressWarnings(suppressMessages(
+    vizualize_collapse_dots(ps_r, rank_name)
+  ))
+}
+
+dot_plots <- stats::setNames(lapply(rev(rank_levels), dot_tree),
+                             rev(rank_levels))
+```
+
+::: {.panel-tabset}
+
+## Phylum
+
+```{r dot-phylum}
+#| fig-width: 8
+#| fig-height: 8
+print(dot_plots[["Phylum"]])
+```
+
+## Class
+
+```{r dot-class}
+#| fig-width: 8
+#| fig-height: 8
+print(dot_plots[["Class"]])
+```
+
+## Order
+
+```{r dot-order}
+#| fig-width: 8
+#| fig-height: 8
+print(dot_plots[["Order"]])
+```
+
+## Family
+
+```{r dot-family}
+#| fig-width: 8
+#| fig-height: 8
+print(dot_plots[["Family"]])
+```
+
+## Genus
+
+```{r dot-genus}
+#| fig-width: 8
+#| fig-height: 8
+print(dot_plots[["Genus"]])
+```
+
+## Species
+
+```{r dot-species}
+#| fig-width: 9
+#| fig-height: 9
+print(dot_plots[["Species"]])
+```
+
+## ASV
+
+```{r dot-asv}
+#| fig-width: 10
+#| fig-height: 10
+print(dot_plots[["ASV"]])
+```
+
+:::
+
+```{r taxa-by-study-table}
+# Studies x ranks: "named + unassigned" count of model taxa present in each
+# study. "Named" and "Unassigned" are counted from each rank's agglomerate
+# labels; unassigned placeholders are the ones the trees above leave out.
+all_studies <- sort(unique(as.character(sd_model$study)))
+
+per_cell <- function(rank_name) {
+  ps_r <- prepared$ps_by_rank[[rank_name]]
+  sdx <- as(sample_data(ps_r), "data.frame")
+  unassigned_flag <- is_unassigned_lbl(taxa_names(ps_r))
+
+  vapply(all_studies, function(s) {
+    study_samples <- rownames(sdx)[sdx$study == s]
+    if (!length(study_samples)) return("0 + 0")
+    ps_s <- phyloseq::prune_samples(study_samples, ps_r)
+    present <- taxa_sums(ps_s) > 0
+    named <- sum(present & !unassigned_flag)
+    unas  <- sum(present &  unassigned_flag)
+    sprintf("%d + %d", named, unas)
+  }, character(1))
+}
+
+tbl <- tibble::tibble(study = all_studies)
+for (rk in rev(rank_levels)) tbl[[rk]] <- per_cell(rk)
+
+total_row <- tibble::tibble(study = "Taxa in the model")
+for (rk in rev(rank_levels)) {
+  ps_r <- prepared$ps_by_rank[[rk]]
+  unassigned_flag <- is_unassigned_lbl(taxa_names(ps_r))
+  total_row[[rk]] <- sprintf("%d + %d",
+                             sum(!unassigned_flag), sum(unassigned_flag))
+}
+tbl_total <- dplyr::bind_rows(tbl, total_row)
+
+knitr::kable(tbl_total,
+             caption = paste0(
+               "Model's taxa present per study, by rank. Cells are ",
+               "'named + unassigned' where 'unassigned' counts placeholder ",
+               "groups (e.g. 'Family X (unassigned Genus)'). The dot-trees ",
+               "above leave those unassigned groups out."))
+```
+
+# 6. Persistence trees
+
+```{r persistence-helpers}
+#| include: false
+# For single-model trees (abundance / prevalence): add a sig column based on
+# the chosen p or q column with errors masked to NA.
+single_tree <- function(stream, which, cutoff) {
+  p_col <- if (which == "p") "pval" else "q_outcome"
+  r <- results %>%
+    dplyr::filter(.data$model == stream) %>%
+    dplyr::mutate(sig = !is.na(.data[[p_col]]) & .data[[p_col]] < cutoff &
+                        is.na(.data$error))
+  td <- persistence_tree_data(prepared$lineage, r,
+                              ranks         = rev(rank_levels),
+                              outcome_label = olab,
+                              keep          = "all")
+  list(td    = td,
+       n_sig = sum(r$sig),
+       sig_unassigned = unique(r$feature[r$sig & is_unassigned_lbl(r$feature)]))
+}
+
+combined_tree <- function(which, cutoff) {
+  cm <- combine_models(results, cutoff, which, outcome_label = olab)
+  td <- persistence_tree_data(prepared$lineage, cm,
+                              ranks         = rev(rank_levels),
+                              direction_col = "direction",
+                              outcome_label = olab,
+                              keep          = "all")
+  list(td    = td,
+       n_sig = sum(cm$sig),
+       sig_unassigned = unique(cm$feature[cm$sig & is_unassigned_lbl(cm$feature)]))
+}
+
+emit_tree <- function(bundle) {
+  cat("**", bundle$n_sig, " significant taxa.**\n\n", sep = "")
+  print(plot_persistence_tree(bundle$td, circular = TRUE))
+  if (length(bundle$sig_unassigned)) {
+    cat("\nSignificant unassigned groups (not shown on the tree): ",
+        paste(bundle$sig_unassigned, collapse = "; "), ".\n", sep = "")
+  }
+}
+```
+
+::: {.panel-tabset}
+
+## Abundance
+
+Significance uses the raw `pval` or `q_outcome` (BH across all tested taxa in the abundance stream).
+
+::: {.panel-tabset}
+
+### p < 0.1
+
+```{r pt-abund-p10}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("linear", "p", 0.1))
+```
+
+### p < 0.05
+
+```{r pt-abund-p05}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("linear", "p", 0.05))
+```
+
+### q < 0.1
+
+```{r pt-abund-q10}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("linear", "q", 0.1))
+```
+
+### q < 0.05
+
+```{r pt-abund-q05}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("linear", "q", 0.05))
+```
+
+:::
+
+## Prevalence
+
+Significance uses the raw `pval` or `q_outcome` (BH across all tested taxa in the prevalence stream).
+
+::: {.panel-tabset}
+
+### p < 0.1
+
+```{r pt-prev-p10}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("logistic", "p", 0.1))
+```
+
+### p < 0.05
+
+```{r pt-prev-p05}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("logistic", "p", 0.05))
+```
+
+### q < 0.1
+
+```{r pt-prev-q10}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("logistic", "q", 0.1))
+```
+
+### q < 0.05
+
+```{r pt-prev-q05}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(single_tree("logistic", "q", 0.05))
+```
+
+:::
+
+## Combined
+
+Combined significance pools abundance and prevalence per taxon. Significance uses `pval` or `q_outcome_combined` (BH across both streams within each rank).
+
+::: {.panel-tabset}
+
+### p < 0.1
+
+```{r pt-comb-p10}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(combined_tree("p", 0.1))
+```
+
+### p < 0.05
+
+```{r pt-comb-p05}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(combined_tree("p", 0.05))
+```
+
+### q < 0.1
+
+```{r pt-comb-q10}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(combined_tree("q", 0.1))
+```
+
+### q < 0.05
+
+```{r pt-comb-q05}
+#| fig-width: 9
+#| fig-height: 9
+#| results: asis
+emit_tree(combined_tree("q", 0.05))
+```
+
+:::
+
+:::
+
+# 7. Significant taxa
+
+```{r sig-taxa-table}
+sig_tbl <- results %>%
+  dplyr::filter(is.na(.data$error), !is.na(.data$pval), .data$pval < 0.1) %>%
+  dplyr::transmute(rank, taxon = feature, model, coef, p = pval,
+                   q_outcome, q_outcome_combined, N_not_zero) %>%
+  dplyr::arrange(p)
+
+if (!nrow(sig_tbl)) {
+  cat("No taxa reached p < 0.1 in either model.\n")
+} else {
+  sig_tbl_disp <- sig_tbl %>%
+    dplyr::mutate(dplyr::across(c(coef, p, q_outcome, q_outcome_combined),
+                                ~ signif(.x, 3)))
+  knitr::kable(sig_tbl_disp,
+               caption = "Taxa with p < 0.1 in either model stream.")
+}
+```
+
+# 8. Fit errors
+
+```{r fit-errors}
+err_counts <- results %>%
+  dplyr::mutate(rank = factor(rank, levels = rank_levels)) %>%
+  dplyr::group_by(rank, model) %>%
+  dplyr::summarise(tested = dplyr::n(),
+                   errors = sum(!is.na(.data$error)),
+                   .groups = "drop") %>%
+  dplyr::arrange(rank, model)
+knitr::kable(err_counts, caption = "Taxa tested and fit errors by rank and model.")
+
+err_msgs <- results %>%
+  dplyr::filter(!is.na(.data$error)) %>%
+  dplyr::mutate(error_short = substr(.data$error, 1, 120),
+                rank = factor(rank, levels = rank_levels)) %>%
+  dplyr::count(rank, model, error_short, sort = TRUE)
+if (!nrow(err_msgs)) {
+  cat("No fit errors to report.\n")
+} else {
+  knitr::kable(err_msgs,
+               caption = "Error messages (truncated to 120 characters).")
+}
+```
+
+# 9. Session information
+
+<details>
+<summary>Click to expand</summary>
+
+```{r session-info-block}
+#| comment: ""
+cat(readLines(file.path(params$run_dir, "results", "session_info.txt")),
+    sep = "\n")
+```
+
+</details>

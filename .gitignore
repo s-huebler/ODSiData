@@ -44,3 +44,9 @@ manuscript/*.log
 
 # ENA run report for PRJEB53547 (read by Orberg2024/Jarosch_Orberg_Mapping.qmd)
 /Orberg2024/Metadata/Raw_metadata/filereport_read_run_PRJEB53547.tsv
+
+# Per-run MaAsLin3 artifacts (fits, test fits, rendered reports, run logs)
+/MetaAnalysis/runs/*/results/
+/MetaAnalysis/runs/*/results_test/
+/MetaAnalysis/runs/*/report.html
+/MetaAnalysis/runs/*/*.log
