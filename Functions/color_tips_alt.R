@@ -27,7 +27,9 @@ library(tibble)
 library(ggplot2)
 
 # `studies`, `study_colors`, study_key() and study_color() all come from here.
-source("~/Documents/ODSi/ODSiData/Functions/study_colors.R")
+source(file.path(Sys.getenv("ODSI_ROOT",
+                            unset = path.expand("~/Documents/ODSi/ODSiData")),
+                 "Functions", "study_colors.R"))
 
 # -----------------------------------------------------------------------------
 # Helper: long table of one row per (ASV, study it occurs in), with dot slot

@@ -1,7 +1,15 @@
 #!/usr/bin/env Rscript
 # run_fit.R
 # -----------------------------------------------------------------------------
-# Rscript MetaAnalysis/run_fit.R <run_dir> [--force] [--ranks Phylum,Class]
+# Rscript MetaAnalysis/run_fit.R <run_dir>
+#                                [--force | --if-needed]
+#                                [--ranks Phylum,Class]
+#
+# Default      refuse to overwrite existing results
+# --force      refit and overwrite
+# --if-needed  skip silently when the existing results still match params.R
+#              AND the md5 of the sub-cohort file (and any DEBIAS-M correction
+#              file) matches the one recorded with the fit; refit otherwise
 #
 # Validates the parameters, calls prepare_data() then fit_maaslin(), and writes
 # <run_dir>/results/ (or <run_dir>/results_test/ when --ranks is used). Every
@@ -15,12 +23,16 @@ suppressPackageStartupMessages({
 
 args <- commandArgs(trailingOnly = TRUE)
 if (!length(args)) {
-  stop("Usage: run_fit.R <run_dir> [--force] [--ranks a,b,...]",
+  stop("Usage: run_fit.R <run_dir> [--force | --if-needed] [--ranks a,b,...]",
        call. = FALSE)
 }
 
 run_dir <- normalizePath(args[1], mustWork = TRUE)
-force   <- "--force" %in% args
+force     <- "--force"     %in% args
+if_needed <- "--if-needed" %in% args
+if (force && if_needed) {
+  stop("--force and --if-needed are mutually exclusive.", call. = FALSE)
+}
 ranks_arg_idx <- which(args == "--ranks")
 test_ranks <- NULL
 if (length(ranks_arg_idx)) {
@@ -32,6 +44,7 @@ if (length(ranks_arg_idx)) {
 }
 
 root <- Sys.getenv("ODSI_ROOT", unset = path.expand("~/Documents/ODSi/ODSiData"))
+source(file.path(root, "MetaAnalysis", "R", "check_record.R"))
 source(file.path(root, "MetaAnalysis", "R", "prepare_data.R"))
 source(file.path(root, "MetaAnalysis", "R", "fit_maaslin.R"))
 
@@ -49,14 +62,51 @@ params <- env$params
 
 # ---- Output directory ----------------------------------------------------
 out_dir <- file.path(run_dir, if (is.null(test_ranks)) "results" else "results_test")
-
 MARKERS <- c("model_results.rds", "model_input.rds",
              "run_record.txt", "session_info.txt")
-if (dir.exists(out_dir) && !force) {
+
+sub_fp <- file.path(root, "AnalyticCohort",
+                    paste0(params$subcohort, "_ps.RData"))
+
+# ---- --if-needed: skip if current ----------------------------------------
+# "Current" = all four marker files exist, params match the recorded ones,
+# the sub-cohort file's md5 matches, and (for debiasm) the saved correction
+# file's md5 matches. Any mismatch falls through to a normal refit, which
+# --if-needed implicitly authorises (equivalent to --force there).
+is_current <- function() {
+  if (!all(file.exists(file.path(out_dir, MARKERS)))) return(FALSE)
+  rec <- parse_key_value(file.path(out_dir, "run_record.txt"))
+  if (length(compare_params_to_record(params, rec))) return(FALSE)
+
+  if (file.exists(sub_fp)) {
+    if (!identical(unname(tools::md5sum(sub_fp)),
+                   unname(rec[["subcohort_md5"]]))) return(FALSE)
+  } else {
+    return(FALSE)
+  }
+
+  if (identical(params$correction, "debiasm")) {
+    corr_path <- file.path(.debiasm_save_dir(params), "corrected.rds")
+    if (!file.exists(corr_path)) return(FALSE)
+    if (!identical(unname(tools::md5sum(corr_path)),
+                   unname(rec[["correction_md5"]]))) return(FALSE)
+  }
+
+  TRUE
+}
+
+if (if_needed && is_current()) {
+  cat("[", format(Sys.time()), "] results at ", out_dir,
+      " are current; skipping fit.\n", sep = "")
+  quit(save = "no", status = 0L)
+}
+
+if (dir.exists(out_dir) && !force && !if_needed) {
   present <- file.exists(file.path(out_dir, MARKERS))
   if (any(present)) {
     stop("Results already exist at ", out_dir,
-         ". Pass --force to replace them.", call. = FALSE)
+         ". Pass --force (refit) or --if-needed (refit only when stale).",
+         call. = FALSE)
   }
 }
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
@@ -103,9 +153,6 @@ model_input <- list(
 )
 save_atomic(model_input, file.path(out_dir, "model_input.rds"))
 
-# Record: params, formula, data fingerprints, package versions, timing.
-sub_fp  <- file.path(root, "AnalyticCohort",
-                     paste0(params$subcohort, "_ps.RData"))
 sub_md5 <- unname(tools::md5sum(sub_fp))
 
 corr_path <- NA_character_

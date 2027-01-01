@@ -435,7 +435,9 @@ beta_pipe <- function(phylo_obj,
     # color_tips.R (sourced in the Visualizing section) sources it; source
     # defensively so beta_pipe still works if this chunk is run on its own.
     if (!exists("study_color")) {
-      source("~/Documents/ODSi/ODSiData/Functions/study_colors.R")
+      source(file.path(Sys.getenv("ODSI_ROOT",
+                                  unset = path.expand("~/Documents/ODSi/ODSiData")),
+                       "Functions", "study_colors.R"))
     }
 
     # study_color() keys on the bare surname ("Artacho", "Liu") and strips a

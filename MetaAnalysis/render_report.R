@@ -18,6 +18,7 @@ run_dir <- normalizePath(args[1], mustWork = TRUE)
 
 root <- Sys.getenv("ODSI_ROOT",
                    unset = path.expand("~/Documents/ODSi/ODSiData"))
+source(file.path(root, "MetaAnalysis", "R", "check_record.R"))
 
 params_file  <- file.path(run_dir, "params.R")
 record_file  <- file.path(run_dir, "results", "run_record.txt")
@@ -35,30 +36,9 @@ if (!"params" %in% ls(env)) {
 }
 params <- env$params
 
-# ---- Parse run_record.txt -------------------------------------------------
-rec_lines <- readLines(record_file)
-rec_map <- character()
-for (line in rec_lines) {
-  if (!nzchar(line)) next
-  m <- regmatches(line, regexpr("=", line), invert = TRUE)[[1]]
-  if (length(m) >= 2) rec_map[m[1]] <- paste(m[-1], collapse = "=")
-}
-
-# ---- Compare ---------------------------------------------------------------
-keys <- c("subcohort", "outcome", "outcome_label", "correction", "adjust_depth",
-          "min_prevalence", "min_studies", "fixed", "random",
-          "small_random_effects", "seed")
-diffs <- character()
-for (k in keys) {
-  p_val <- params[[k]]
-  p_str <- if (is.null(p_val) || length(p_val) == 0L) ""
-           else paste(as.character(p_val), collapse = ",")
-  r_str <- if (k %in% names(rec_map)) as.character(rec_map[[k]]) else ""
-  if (!identical(p_str, r_str)) {
-    diffs <- c(diffs, sprintf("  %-20s params='%s'   record='%s'",
-                              k, p_str, r_str))
-  }
-}
+# ---- Compare params.R vs run_record.txt ----------------------------------
+rec_map <- parse_key_value(record_file)
+diffs   <- compare_params_to_record(params, rec_map)
 if (length(diffs)) {
   stop("params.R no longer matches results/run_record.txt:\n",
        paste(diffs, collapse = "\n"),

@@ -12,6 +12,7 @@ MetaAnalysis/
   R/
     prepare_data.R        validate_params() + prepare_data()
     corrections.R         batch-correction registry
+    check_record.R        params vs run_record.txt comparator (shared)
     fit_maaslin.R         make_formula(), fit_maaslin(), add_outcome_qvals()
     test_prepare_data.R   run against the baseline sub-cohort
     test_persistence_tree.R   toy covers combine_models() + tree directions
@@ -56,13 +57,21 @@ MetaAnalysis/
 3. **Fit the model**:
 
    ```
-   Rscript MetaAnalysis/run_fit.R runs/<run>
+   Rscript MetaAnalysis/run_fit.R MetaAnalysis/runs/<run>
    ```
 
    Options:
    - `--force` overwrite existing results.
+   - `--if-needed` exit 0 without fitting when all four marker files
+     (`model_results.rds`, `model_input.rds`, `run_record.txt`,
+     `session_info.txt`) exist, `params.R` still matches `run_record.txt`,
+     and the recorded md5s of the sub-cohort file and (for DEBIAS-M) the
+     correction file still match what is on disk. Otherwise refit and
+     overwrite — so this is the safe option for pipeline scripts that want
+     "rebuild the stale runs only".
    - `--ranks Phylum,Class` fit only those ranks and write to `results_test/`
      instead of `results/`.
+   - `--force` and `--if-needed` cannot be combined.
 
    Writes `model_results.rds`, `model_input.rds`, `run_record.txt`, and
    `session_info.txt` atomically: every file goes to `<name>.tmp` first and is
@@ -72,7 +81,7 @@ MetaAnalysis/
 4. **Render the report**:
 
    ```
-   Rscript MetaAnalysis/render_report.R runs/<run>
+   Rscript MetaAnalysis/render_report.R MetaAnalysis/runs/<run>
    ```
 
    Reads only `params.R` and `results/`. Stops if `params.R` no longer matches

@@ -60,9 +60,11 @@
 
 library(phyloseq)
 
-DEBIASM_SCRIPT   <- path.expand("~/Documents/ODSi/ODSiData/Functions/run_debiasm.py")
-DEBIASM_LOG_SCRIPT <- path.expand("~/Documents/ODSi/ODSiData/Functions/run_logdebiasm.py")
-DEBIASM_SAVE_DIR <- path.expand("~/Documents/ODSi/ODSiData/Correcting/DebiasM/saved")
+.DEBIASM_ROOT      <- Sys.getenv("ODSI_ROOT",
+                                 unset = path.expand("~/Documents/ODSi/ODSiData"))
+DEBIASM_SCRIPT     <- file.path(.DEBIASM_ROOT, "Functions", "run_debiasm.py")
+DEBIASM_LOG_SCRIPT <- file.path(.DEBIASM_ROOT, "Functions", "run_logdebiasm.py")
+DEBIASM_SAVE_DIR   <- file.path(.DEBIASM_ROOT, "Correcting", "DebiasM", "saved")
 
 # -----------------------------------------------------------------------------
 # Internal helpers
@@ -295,7 +297,7 @@ import_debiasm <- function(phylo_obj,
 
   if (check) {
     if (!exists("check_phyloseq")) {
-      source("~/Documents/ODSi/ODSiData/Functions/check_phyloseq.R")
+      source(file.path(.DEBIASM_ROOT, "Functions", "check_phyloseq.R"))
     }
     check_phyloseq(debiasm_ps)
   }

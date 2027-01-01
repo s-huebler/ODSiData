@@ -46,6 +46,20 @@
     return(load_debiasm("corrected", ps_sub, save_dir = dir,
                         outcome_col = params$outcome))
   }
+
+  # DEBIAS-M needs its conda environment and GPU/torch; CHPC Slurm jobs should
+  # never start a fresh fit. Fit locally and copy Correcting/DebiasM/saved/ to
+  # CHPC before submitting.
+  if (nzchar(Sys.getenv("SLURM_JOB_ID"))) {
+    reason <- if (params$refit_correction)
+      "refit_correction = TRUE requires a fresh fit"
+    else
+      paste0("no saved fit at ", rds)
+    stop("Cannot start a DEBIAS-M fit inside a Slurm job (", reason, "). ",
+         "Fit locally, then rsync Correcting/DebiasM/saved/ to CHPC before ",
+         "resubmitting.", call. = FALSE)
+  }
+
   if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
   debiasm_correct(ps_sub, outcome_col = params$outcome, seed = params$seed,
                   save_as = "corrected", save_dir = dir,
