@@ -31,10 +31,19 @@
 
 set -euo pipefail
 
-JOB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$JOB_DIR/../.." && pwd)"
+# Slurm runs a copy of this script from its spool dir, so BASH_SOURCE is
+# unreliable. Land in SLURM_SUBMIT_DIR (the repo root when submitted
+# correctly), export REPO_ROOT, and stop if chpc/config.sh isn't there.
+cd "${SLURM_SUBMIT_DIR:-.}"
+export REPO_ROOT
+REPO_ROOT="$(pwd)"
+if [[ ! -f chpc/config.sh ]]; then
+    echo "ERROR: chpc/config.sh not found at $REPO_ROOT." >&2
+    echo "       Submit from the repo root (or set SLURM_SUBMIT_DIR=<repo-root>)." >&2
+    exit 1
+fi
 # shellcheck disable=SC1091
-source "$REPO_ROOT/chpc/config.sh"
+source chpc/config.sh
 
 QUARTO_VERSION="1.10.18"
 BIOC_VERSION="3.21"
@@ -75,32 +84,54 @@ export BUILD_META_R_LIB="$META_R_LIB"
 export BUILD_CRAN_URL="$CRAN_URL"
 export BUILD_BIOC_VERSION="$BIOC_VERSION"
 export BUILD_CORES="${SLURM_CPUS_PER_TASK:-8}"
+export BUILD_VERSIONS_FILE="$REPO_ROOT/chpc/r_env_versions.tsv"
 
 echo "[$(date)] installing R packages into $META_R_LIB ..."
 Rscript - <<'RSCRIPT'
 lib    <- Sys.getenv("BUILD_META_R_LIB")
 cran   <- Sys.getenv("BUILD_CRAN_URL")
 biocv  <- Sys.getenv("BUILD_BIOC_VERSION")
+vers_f <- Sys.getenv("BUILD_VERSIONS_FILE")
 ncpus  <- as.integer(Sys.getenv("BUILD_CORES", "8"))
 
 dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 .libPaths(c(lib, .libPaths()))
+
+# Posit Package Manager serves precompiled Linux binaries only when the
+# client announces its platform via HTTPUserAgent. Without this, R silently
+# falls back to source tarballs and tries to compile, which is slow and more
+# likely to fail on CHPC. Format is the one PPM documents.
 options(
+  HTTPUserAgent = sprintf(
+    "R/%s R (%s)",
+    getRversion(),
+    paste(getRversion(), R.version$platform, R.version$arch, R.version$os)
+  ),
   Ncpus = ncpus,
   repos = c(CRAN = cran),
   install.packages.compile.from.source = "never"
 )
 
-need <- function(p) !requireNamespace(p, quietly = TRUE)
-
-# BiocManager sets the Bioconductor release; everything else follows.
-if (need("BiocManager")) install.packages("BiocManager", lib = lib)
-BiocManager::install(version = biocv, ask = FALSE, update = FALSE, lib = lib)
+# "Is this package installed?" — look only in META_R_LIB, not in the R
+# module's site library. Otherwise a base R or module-provided package
+# (e.g. lme4 shipped with the R module) would hide the fact that we need
+# our own pinned copy. `installed.packages(lib.loc = lib)` reads the given
+# library directly and bypasses installed.packages()' internal cache.
+pkgs_in_lib <- function() {
+  if (!dir.exists(lib)) return(character(0))
+  tryCatch(rownames(installed.packages(lib.loc = lib)),
+           error = function(e) character(0))
+}
+need <- function(p) !(p %in% pkgs_in_lib())
 
 cran_pkgs <- c("dplyr", "tidyr", "tibble", "ggplot2", "ggExtra", "knitr",
                "vegan", "compositions", "tidygraph", "ggraph", "ape",
                "rmarkdown", "lme4")
 bioc_pkgs <- c("phyloseq", "ggtree", "Biostrings", "sva", "maaslin3")
+
+# BiocManager sets the Bioconductor release; everything else follows.
+if (need("BiocManager")) install.packages("BiocManager", lib = lib)
+BiocManager::install(version = biocv, ask = FALSE, update = FALSE, lib = lib)
 
 miss_cran <- cran_pkgs[vapply(cran_pkgs, need, logical(1))]
 if (length(miss_cran)) {
@@ -111,11 +142,10 @@ if (length(miss_cran)) {
 miss_bioc <- bioc_pkgs[vapply(bioc_pkgs, need, logical(1))]
 if (length(miss_bioc)) {
   cat("Installing from Bioconductor", biocv, ":", paste(miss_bioc, collapse = ", "), "\n")
-  ok <- tryCatch({
-    BiocManager::install(miss_bioc, ask = FALSE, update = FALSE, lib = lib)
-    TRUE
-  }, error = function(e) { message(conditionMessage(e)); FALSE })
-  # maaslin3 occasionally lags entering Bioconductor; fall back to GitHub if so.
+  tryCatch(BiocManager::install(miss_bioc, ask = FALSE, update = FALSE,
+                                lib = lib),
+           error = function(e) message(conditionMessage(e)))
+  # maaslin3 occasionally lags entering Bioconductor; fall back to GitHub.
   still_miss <- miss_bioc[vapply(miss_bioc, need, logical(1))]
   if (length(still_miss)) {
     if ("maaslin3" %in% still_miss) {
@@ -128,19 +158,46 @@ if (length(miss_bioc)) {
   }
 }
 
+# Force a reinstall of critical packages when META_R_LIB's version drifts
+# from chpc/r_env_versions.tsv (e.g. a rerun under an older CRAN snapshot).
+mac <- read.table(vers_f, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+for (p in c("phyloseq", "maaslin3", "lme4")) {
+  want_row <- mac[mac$package == p, , drop = FALSE]
+  if (!nrow(want_row)) next
+  want <- want_row$version[1]
+  ip   <- installed.packages(lib.loc = lib)
+  have <- if (p %in% rownames(ip)) ip[p, "Version"] else NA_character_
+  if (is.na(have) || have != want) {
+    cat("Reinstalling", p, "in META_R_LIB: have",
+        ifelse(is.na(have), "none", have), "want", want, "\n")
+    if (p %in% bioc_pkgs) {
+      ok <- tryCatch({
+        BiocManager::install(p, ask = FALSE, update = FALSE, lib = lib,
+                             force = TRUE); TRUE
+      }, error = function(e) { message(conditionMessage(e)); FALSE })
+      if (!ok && p == "maaslin3") {
+        if (need("remotes")) install.packages("remotes", lib = lib)
+        remotes::install_github("biobakery/maaslin3", lib = lib,
+                                upgrade = "never", force = TRUE)
+      }
+    } else {
+      install.packages(p, lib = lib)
+    }
+  }
+}
+
 final_miss <- c(cran_pkgs, bioc_pkgs, "BiocManager")[
   vapply(c(cran_pkgs, bioc_pkgs, "BiocManager"), need, logical(1))
 ]
 if (length(final_miss))
-  stop("After install, still missing: ", paste(final_miss, collapse = ", "))
-cat("All packages present.\n")
+  stop("After install, still missing in META_R_LIB: ",
+       paste(final_miss, collapse = ", "))
+cat("All packages present in", lib, "\n")
 RSCRIPT
 
 # -----------------------------------------------------------------------------
 # 4) Load every package, and compare versions to r_env_versions.tsv
 # -----------------------------------------------------------------------------
-export BUILD_VERSIONS_FILE="$REPO_ROOT/chpc/r_env_versions.tsv"
-
 echo "[$(date)] verifying installed versions against $BUILD_VERSIONS_FILE ..."
 Rscript - <<'RSCRIPT'
 lib <- Sys.getenv("BUILD_META_R_LIB")
@@ -199,7 +256,7 @@ execute:
   message: false
 ---
 
-**Parameter:** `{r} params$message`
+**Parameter:** `r params$message`
 
 ::: {.panel-tabset}
 
@@ -239,7 +296,15 @@ if (( test_size < 20000 )); then
     echo "ERROR: test.html is suspiciously small ($test_size bytes)." >&2
     exit 1
 fi
-echo "[$(date)] test render OK ($test_size bytes, self-contained, no sidecar dir)."
+# Inline `r params$message` with -P message:portable must substitute the
+# parameter. Missing 'portable' means the knit happened with the default,
+# the -P flag was dropped, or (on CHPC's Quarto 1.3.450) the doc used the
+# 1.4+ `{r} ...` syntax.
+if ! grep -q 'portable' "$TEST_DIR/test.html"; then
+    echo "ERROR: 'portable' not found in test.html — parameter substitution failed." >&2
+    exit 1
+fi
+echo "[$(date)] test render OK ($test_size bytes, self-contained, no sidecar dir, parameter substituted)."
 
 echo "[$(date)] build_r_env complete. Sourced env lives at:"
 echo "           R_LIBS_USER = $R_LIBS_USER"

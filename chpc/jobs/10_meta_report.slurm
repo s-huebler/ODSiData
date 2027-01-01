@@ -14,10 +14,20 @@
 
 set -euo pipefail
 
-JOB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$JOB_DIR/../.." && pwd)"
+# Slurm runs a copy of this script from its spool dir, so BASH_SOURCE points
+# at the spool — follow 07_merge.slurm's pattern: land in SLURM_SUBMIT_DIR
+# (the repo root when submitted correctly), export REPO_ROOT, and stop with a
+# clear message if chpc/config.sh isn't next to us.
+cd "${SLURM_SUBMIT_DIR:-.}"
+export REPO_ROOT
+REPO_ROOT="$(pwd)"
+if [[ ! -f chpc/config.sh ]]; then
+    echo "ERROR: chpc/config.sh not found at $REPO_ROOT." >&2
+    echo "       Submit from the repo root (or set SLURM_SUBMIT_DIR=<repo-root>)." >&2
+    exit 1
+fi
 # shellcheck disable=SC1091
-source "$REPO_ROOT/chpc/config.sh"
+source chpc/config.sh
 
 : "${RUN_LIST:?RUN_LIST must be set (path to run-list file; chpc/meta.sh writes it)}"
 : "${STAGE:=all}"
