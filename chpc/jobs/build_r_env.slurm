@@ -48,7 +48,14 @@ source chpc/config.sh
 QUARTO_VERSION="1.10.18"
 BIOC_VERSION="3.21"
 CRAN_SNAPSHOT="2026-12-31"
-CRAN_URL="https://packagemanager.posit.co/cran/__linux__/rhel8/${CRAN_SNAPSHOT}"
+# Posit Package Manager Linux binary target. PPM does NOT publish an "rhel8"
+# repo (that returned 404 for every request in build 18593779, so every CRAN
+# install fell through to source and compiled against CHPC's shared library).
+# manylinux_2_28 is PPM's rhel-8-compatible binary lane; its builds also
+# bundle their system libraries, which makes them portable across CHPC
+# generations. Probe dates backwards with:
+#   curl -I "https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/YYYY-MM-DD/src/contrib/PACKAGES.gz"
+CRAN_URL="https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/${CRAN_SNAPSHOT}"
 
 mkdir -p "$REPO_ROOT/chpc/logs" "$META_R_LIB" "$QUARTO_HOME"
 
@@ -95,12 +102,29 @@ vers_f <- Sys.getenv("BUILD_VERSIONS_FILE")
 ncpus  <- as.integer(Sys.getenv("BUILD_CORES", "8"))
 
 dir.create(lib, recursive = TRUE, showWarnings = FALSE)
-.libPaths(c(lib, .libPaths()))
+
+# -- Library isolation guard ------------------------------------------------
+# load_r_env exports R_LIBS_USER=META_R_LIB, R_LIBS_SITE=<nonexistent>, and
+# unsets R_LIBS, so .libPaths() should contain only META_R_LIB and R's own
+# base library. Anything else (especially CHPC's shared /uufs/.../r8/RLibs
+# which ships Bioc 3.22) means packages could be picked up from the wrong
+# library. Do NOT rewrite .libPaths() here — if it's wrong, the fix is in
+# load_r_env, not a workaround in this script.
+actual  <- normalizePath(.libPaths(),                              mustWork = FALSE)
+allowed <- normalizePath(c(lib, R.home("library")),                mustWork = FALSE)
+extra <- setdiff(actual, allowed)
+if (length(extra)) {
+  cat(".libPaths():\n"); for (p in .libPaths()) cat("  ", p, "\n", sep = "")
+  stop("Unexpected entries on .libPaths() (fix R_LIBS_SITE / R_LIBS): ",
+       paste(extra, collapse = ", "))
+}
+cat("library isolation OK; .libPaths():\n")
+for (p in .libPaths()) cat("  ", p, "\n", sep = "")
 
 # Posit Package Manager serves precompiled Linux binaries only when the
 # client announces its platform via HTTPUserAgent. Without this, R silently
-# falls back to source tarballs and tries to compile, which is slow and more
-# likely to fail on CHPC. Format is the one PPM documents.
+# falls back to source tarballs and tries to compile against whatever is on
+# the system. The format is the one PPM documents.
 options(
   HTTPUserAgent = sprintf(
     "R/%s R (%s)",
@@ -112,11 +136,10 @@ options(
   install.packages.compile.from.source = "never"
 )
 
-# "Is this package installed?" — look only in META_R_LIB, not in the R
-# module's site library. Otherwise a base R or module-provided package
-# (e.g. lme4 shipped with the R module) would hide the fact that we need
-# our own pinned copy. `installed.packages(lib.loc = lib)` reads the given
-# library directly and bypasses installed.packages()' internal cache.
+# "Is this package installed?" — look only in META_R_LIB, not in R's base
+# library or any site library. `installed.packages(lib.loc = lib)` reads
+# the given library directly and bypasses the internal cache, so it sees
+# packages just installed in this session.
 pkgs_in_lib <- function() {
   if (!dir.exists(lib)) return(character(0))
   tryCatch(rownames(installed.packages(lib.loc = lib)),
@@ -124,75 +147,91 @@ pkgs_in_lib <- function() {
 }
 need <- function(p) !(p %in% pkgs_in_lib())
 
+# After an install step, stop if any requested package is not in META_R_LIB.
+require_in_lib <- function(pkgs, step) {
+  miss <- pkgs[vapply(pkgs, need, logical(1))]
+  if (length(miss)) {
+    stop(step, " failed: missing from META_R_LIB: ",
+         paste(miss, collapse = ", "))
+  }
+}
+
 cran_pkgs <- c("dplyr", "tidyr", "tibble", "ggplot2", "ggExtra", "knitr",
                "vegan", "compositions", "tidygraph", "ggraph", "ape",
                "rmarkdown", "lme4")
 bioc_pkgs <- c("phyloseq", "ggtree", "Biostrings", "sva", "maaslin3")
 
-# BiocManager sets the Bioconductor release; everything else follows.
-if (need("BiocManager")) install.packages("BiocManager", lib = lib)
-BiocManager::install(version = biocv, ask = FALSE, update = FALSE, lib = lib)
+# -- CRAN index reachable? --------------------------------------------------
+# If the snapshot URL is wrong (e.g. "rhel8" — PPM does not publish it),
+# available.packages() returns a 0-row matrix and install.packages() silently
+# installs nothing. Fail loudly instead.
+cat("Checking CRAN index at ", cran, " ...\n", sep = "")
+ap <- tryCatch(available.packages(repos = cran),
+               error = function(e) { message(conditionMessage(e)); NULL })
+if (is.null(ap) || !nrow(ap)) {
+  stop("Could not read a usable CRAN index at ", cran,
+       " -- check the __linux__/<name> / date in BUILD_CRAN_URL.")
+}
+cat("  index OK (", nrow(ap), " packages).\n", sep = "")
 
+# -- Step: BiocManager + Bioconductor release lock --------------------------
+if (need("BiocManager")) install.packages("BiocManager", lib = lib)
+require_in_lib("BiocManager", "install BiocManager")
+BiocManager::install(version = biocv, ask = FALSE, update = FALSE, lib = lib)
+bm_ver <- as.character(BiocManager::version())
+if (!identical(bm_ver, biocv)) {
+  stop("BiocManager::version() is ", bm_ver, " after install(version = ",
+       biocv, "). Install failed to lock the release; refusing to continue.")
+}
+cat("BiocManager release locked to ", biocv, "\n", sep = "")
+
+# -- Step: CRAN packages ----------------------------------------------------
 miss_cran <- cran_pkgs[vapply(cran_pkgs, need, logical(1))]
 if (length(miss_cran)) {
-  cat("Installing from CRAN snapshot:", paste(miss_cran, collapse = ", "), "\n")
+  cat("Installing from CRAN snapshot: ", paste(miss_cran, collapse = ", "),
+      "\n", sep = "")
   install.packages(miss_cran, lib = lib)
 }
+require_in_lib(cran_pkgs, "install CRAN packages")
 
+# -- Step: Bioconductor packages (no GitHub fallback for maaslin3 -----------
+#    the GitHub tip moves ahead of Bioc and pinned versions diverge).
 miss_bioc <- bioc_pkgs[vapply(bioc_pkgs, need, logical(1))]
 if (length(miss_bioc)) {
-  cat("Installing from Bioconductor", biocv, ":", paste(miss_bioc, collapse = ", "), "\n")
-  tryCatch(BiocManager::install(miss_bioc, ask = FALSE, update = FALSE,
-                                lib = lib),
-           error = function(e) message(conditionMessage(e)))
-  # maaslin3 occasionally lags entering Bioconductor; fall back to GitHub.
-  still_miss <- miss_bioc[vapply(miss_bioc, need, logical(1))]
-  if (length(still_miss)) {
-    if ("maaslin3" %in% still_miss) {
-      if (need("remotes")) install.packages("remotes", lib = lib)
-      remotes::install_github("biobakery/maaslin3", lib = lib, upgrade = "never")
-    }
-    still_miss <- miss_bioc[vapply(miss_bioc, need, logical(1))]
-    if (length(still_miss))
-      stop("Could not install: ", paste(still_miss, collapse = ", "))
-  }
+  cat("Installing from Bioconductor ", biocv, ": ",
+      paste(miss_bioc, collapse = ", "), "\n", sep = "")
+  BiocManager::install(miss_bioc, ask = FALSE, update = FALSE, lib = lib)
 }
+require_in_lib(bioc_pkgs, "install Bioconductor packages")
 
-# Force a reinstall of critical packages when META_R_LIB's version drifts
-# from chpc/r_env_versions.tsv (e.g. a rerun under an older CRAN snapshot).
+# -- Reinstall critical packages when META_R_LIB's version drifts from -----
+#    r_env_versions.tsv. Use package_version() so "2.1.0" and "2.1-0" are
+#    equal (lme4 on PPM is tagged with a hyphen).
 mac <- read.table(vers_f, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+v_eq <- function(a, b) {
+  if (is.na(a) || is.na(b)) return(FALSE)
+  tryCatch(package_version(a) == package_version(b),
+           error = function(e) FALSE)
+}
 for (p in c("phyloseq", "maaslin3", "lme4")) {
   want_row <- mac[mac$package == p, , drop = FALSE]
   if (!nrow(want_row)) next
   want <- want_row$version[1]
   ip   <- installed.packages(lib.loc = lib)
   have <- if (p %in% rownames(ip)) ip[p, "Version"] else NA_character_
-  if (is.na(have) || have != want) {
-    cat("Reinstalling", p, "in META_R_LIB: have",
-        ifelse(is.na(have), "none", have), "want", want, "\n")
+  if (!v_eq(have, want)) {
+    cat("Reinstalling ", p, " in META_R_LIB: have ",
+        if (is.na(have)) "none" else have, ", want ", want, "\n", sep = "")
     if (p %in% bioc_pkgs) {
-      ok <- tryCatch({
-        BiocManager::install(p, ask = FALSE, update = FALSE, lib = lib,
-                             force = TRUE); TRUE
-      }, error = function(e) { message(conditionMessage(e)); FALSE })
-      if (!ok && p == "maaslin3") {
-        if (need("remotes")) install.packages("remotes", lib = lib)
-        remotes::install_github("biobakery/maaslin3", lib = lib,
-                                upgrade = "never", force = TRUE)
-      }
+      BiocManager::install(p, ask = FALSE, update = FALSE, lib = lib,
+                           force = TRUE)
     } else {
       install.packages(p, lib = lib)
     }
   }
 }
-
-final_miss <- c(cran_pkgs, bioc_pkgs, "BiocManager")[
-  vapply(c(cran_pkgs, bioc_pkgs, "BiocManager"), need, logical(1))
-]
-if (length(final_miss))
-  stop("After install, still missing in META_R_LIB: ",
-       paste(final_miss, collapse = ", "))
-cat("All packages present in", lib, "\n")
+require_in_lib(c(cran_pkgs, bioc_pkgs, "BiocManager"), "final install check")
+cat("All packages present in ", lib, "\n", sep = "")
 RSCRIPT
 
 # -----------------------------------------------------------------------------
@@ -200,11 +239,16 @@ RSCRIPT
 # -----------------------------------------------------------------------------
 echo "[$(date)] verifying installed versions against $BUILD_VERSIONS_FILE ..."
 Rscript - <<'RSCRIPT'
-lib <- Sys.getenv("BUILD_META_R_LIB")
-.libPaths(c(lib, .libPaths()))
-
+# .libPaths() is already correct because load_r_env set R_LIBS_USER. The
+# install step above already verified there are no surprise libraries.
 mac <- read.table(Sys.getenv("BUILD_VERSIONS_FILE"),
                   header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+
+v_eq <- function(a, b) {
+  if (is.na(a) || is.na(b)) return(FALSE)
+  tryCatch(package_version(a) == package_version(b),
+           error = function(e) FALSE)
+}
 
 rows <- lapply(seq_len(nrow(mac)), function(i) {
   p <- mac$package[i]
@@ -215,7 +259,9 @@ rows <- lapply(seq_len(nrow(mac)), function(i) {
              stringsAsFactors = FALSE)
 })
 cmp <- do.call(rbind, rows)
-cmp$match <- !is.na(cmp$chpc_version) & cmp$mac_version == cmp$chpc_version
+cmp$match <- vapply(seq_len(nrow(cmp)),
+                    function(i) v_eq(cmp$mac_version[i], cmp$chpc_version[i]),
+                    logical(1))
 print(cmp, row.names = FALSE)
 
 failed_to_load <- cmp$package[is.na(cmp$chpc_version)]
@@ -224,10 +270,19 @@ if (length(failed_to_load)) {
 }
 
 critical <- c("phyloseq", "maaslin3", "lme4")
-bad <- cmp[cmp$package %in% critical & !cmp$match, , drop = FALSE]
-if (nrow(bad)) {
+bad_crit <- cmp[cmp$package %in% critical & !cmp$match, , drop = FALSE]
+if (nrow(bad_crit)) {
   stop("Critical packages differ from this Mac:\n",
-       paste(capture.output(print(bad, row.names = FALSE)), collapse = "\n"))
+       paste(capture.output(print(bad_crit, row.names = FALSE)), collapse = "\n"))
+}
+
+# Non-critical differences are reported but never stop the build. The
+# version mismatches come up at the report-rendering level, where a
+# ggplot2-scale-name change is a headache but not a wrong statistic.
+other_diff <- cmp[!cmp$package %in% critical & !cmp$match, , drop = FALSE]
+if (nrow(other_diff)) {
+  cat("NOTE: non-critical packages differ from this Mac (reported, not fatal):\n")
+  print(other_diff, row.names = FALSE)
 }
 cat("All packages load; critical versions match this Mac.\n")
 RSCRIPT

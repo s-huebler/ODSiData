@@ -208,14 +208,25 @@ The job is 8 cores, 32G, 4h on `notchpeak-shared-short`. It:
    **only if** CHPC does not ship a `quarto/*` module. The `quarto/1.3.450`
    module is used when available.
 2. Installs the R packages into `META_R_LIB` (default
-   `$HOME/software/R/odsi-meta-4.5`), pinned to **Bioconductor 3.21** and the
-   **2026-12-31 Posit Package Manager CRAN snapshot for Rocky Linux 8**, so
-   CRAN versions match this Mac as closely as possible. The package list
-   covers everything loaded by `MetaAnalysis/R/`, `MetaAnalysis/template/
-   report.qmd` and the `Functions/` files they source, plus `rmarkdown`.
+   `$HOME/software/R/odsi-meta-4.5-bioc3.21` — the `bioc3.21` suffix keeps
+   this library distinct from any older build, and from CHPC's shared
+   `/uufs/.../r8/RLibs/4.5.2` which ships Bioconductor 3.22). Packages are
+   pinned to **Bioconductor 3.21** (via `BiocManager::install(version =
+   "3.21")`, which the build asserts after install) and to the
+   **2026-12-31 Posit Package Manager `manylinux_2_28` snapshot** (an
+   rhel-8-compatible binary lane whose builds bundle their system
+   libraries — this replaces the earlier `rhel8` URL that PPM does not
+   publish). The package list covers everything loaded by
+   `MetaAnalysis/R/`, `MetaAnalysis/template/report.qmd` and the
+   `Functions/` files they source, plus `rmarkdown`. The build fails early
+   if the CRAN index can't be read, if a step leaves any requested package
+   out of `META_R_LIB`, or if `BiocManager::version()` is not 3.21 after
+   the release lock.
 3. Loads every package and compares versions against `chpc/r_env_versions.tsv`
-   (this Mac's exact versions). **Fails** if `maaslin3`, `phyloseq` or `lme4`
-   differ — those are the load-bearing stack.
+   (this Mac's exact versions) via `package_version()` so `2.1.0` and
+   `2.1-0` count as equal. **Fails** if `maaslin3`, `phyloseq` or `lme4`
+   differ — those are the load-bearing stack. Other differences are
+   reported but do not fail the build.
 4. Renders a small test `.qmd` with the same YAML header as
    `MetaAnalysis/template/report.qmd`, a parameter passed with `-P`, a
    tabset, one `ggplot` figure, and one `knitr::kable` table. Fails if the
@@ -237,7 +248,13 @@ Rscript MetaAnalysis/render_report.R MetaAnalysis/runs/<run>
 `load_r_env` loads `R/4.5.2` and `quarto/1.3.450` (falling back to the
 tarball), pins BLAS to single-threaded (MaAsLin3 runs its own workers), and
 exports `R_LIBS_USER=$META_R_LIB` and `ODSI_ROOT=$REPO_ROOT` so both drivers
-find the right library and anchor their file paths at the CHPC checkout. Do
+find the right library and anchor their file paths at the CHPC checkout.
+It also points `R_LIBS_SITE` at a path that does not exist and `unset`s
+`R_LIBS`, so R does **not** include CHPC's shared
+`/uufs/.../r8/RLibs/4.5.2` library (which ships Bioconductor 3.22 and would
+otherwise shadow our Bioc 3.21 pinning). `chpc/jobs/build_r_env.slurm` and
+`chpc/jobs/10_meta_report.slurm` both check `.libPaths()` and fail if any
+surprise library is present. Do
 not run the MaAsLin3 fits themselves on a login node — submit them through
 `sbatch`, same as every other compute stage (root `CLAUDE.md`, login-node
 policy). DEBIAS-M fits in particular must never start inside a Slurm job;

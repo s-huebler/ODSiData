@@ -241,7 +241,7 @@ check_allocation() {
 # under $HOME/software/quarto and this function puts that on PATH instead.
 export R_MODULE="${R_MODULE:-R/4.5.2}"
 export QUARTO_MODULE="${QUARTO_MODULE:-quarto/1.3.450}"
-export META_R_LIB="${META_R_LIB:-$HOME/software/R/odsi-meta-4.5}"
+export META_R_LIB="${META_R_LIB:-$HOME/software/R/odsi-meta-4.5-bioc3.21}"
 export QUARTO_HOME="${QUARTO_HOME:-$HOME/software/quarto}"
 
 load_r_env() {
@@ -271,7 +271,12 @@ load_r_env() {
 
     # Private library, portable repo root for the pipeline, and a UTF-8 locale
     # (knitr stops on non-UTF-8 locales when rendering the report template).
+    # R_LIBS_SITE is pointed at a non-existent path and R_LIBS is unset so R
+    # does NOT add CHPC's shared /uufs/.../r8/RLibs/4.5.2 library, which ships
+    # Bioconductor 3.22 packages that collide with our Bioc 3.21 pinning.
     export R_LIBS_USER="$META_R_LIB"
+    export R_LIBS_SITE="$HOME/software/R/site-disabled-does-not-exist"
+    unset R_LIBS
     export ODSI_ROOT="$REPO_ROOT"
     export LANG="${LANG:-en_US.UTF-8}"
     export LC_ALL="${LC_ALL:-en_US.UTF-8}"

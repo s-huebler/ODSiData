@@ -79,6 +79,23 @@ _time_step() {
     printf '[%s] <--- %s (%ds)\n' "$(date)" "$label" "$(( t1 - t0 ))"
 }
 
+# Library isolation guard (mirrors chpc/jobs/build_r_env.slurm). load_r_env
+# should have left .libPaths() with only META_R_LIB and R's base library; a
+# stray CHPC site library here could silently load Bioc 3.22 packages over
+# our Bioc 3.21 fits.
+Rscript - <<'RSCRIPT'
+meta <- Sys.getenv("META_R_LIB")
+actual  <- normalizePath(.libPaths(),                    mustWork = FALSE)
+allowed <- normalizePath(c(meta, R.home("library")),     mustWork = FALSE)
+extra <- setdiff(actual, allowed)
+if (length(extra)) {
+  cat(".libPaths():\n"); for (p in .libPaths()) cat("  ", p, "\n", sep = "")
+  stop("Unexpected entries on .libPaths() (fix R_LIBS_SITE / R_LIBS): ",
+       paste(extra, collapse = ", "))
+}
+cat("library isolation OK (", length(actual), " entries)\n", sep = "")
+RSCRIPT
+
 FIT_FLAG="--if-needed"
 [[ "$FORCE" == "1" ]] && FIT_FLAG="--force"
 
