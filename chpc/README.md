@@ -192,6 +192,58 @@ what each stage needs — over-asking memory or walltime inflates your queue wai
 - **Throttle downloads** with `ARRAY_THROTTLE=10 ./chpc/submit.sh ...` if NCBI
   rate-limits.
 
+## R environment for MetaAnalysis reports (one-time build)
+
+The `MetaAnalysis/` pipeline (`run_fit.R`, `render_report.R`) needs R 4.5 with
+a specific set of CRAN and Bioconductor packages, plus Quarto. Build that
+environment once from the repo root:
+
+```
+sbatch chpc/jobs/build_r_env.slurm
+```
+
+The job is 8 cores, 32G, 4h on `notchpeak-shared-short`. It:
+
+1. Installs Quarto 1.10.18 (matching this Mac) under `$HOME/software/quarto`
+   **only if** CHPC does not ship a `quarto/*` module. The `quarto/1.3.450`
+   module is used when available.
+2. Installs the R packages into `META_R_LIB` (default
+   `$HOME/software/R/odsi-meta-4.5`), pinned to **Bioconductor 3.21** and the
+   **2026-12-31 Posit Package Manager CRAN snapshot for Rocky Linux 8**, so
+   CRAN versions match this Mac as closely as possible. The package list
+   covers everything loaded by `MetaAnalysis/R/`, `MetaAnalysis/template/
+   report.qmd` and the `Functions/` files they source, plus `rmarkdown`.
+3. Loads every package and compares versions against `chpc/r_env_versions.tsv`
+   (this Mac's exact versions). **Fails** if `maaslin3`, `phyloseq` or `lme4`
+   differ — those are the load-bearing stack.
+4. Renders a small test `.qmd` with the same YAML header as
+   `MetaAnalysis/template/report.qmd`, a parameter passed with `-P`, a
+   tabset, one `ggplot` figure, and one `knitr::kable` table. Fails if the
+   HTML is missing or has a `*_files/` sidecar (i.e. not self-contained).
+
+The build is safe to rerun: the Quarto install, R package install and test
+render each skip work that's already in place.
+
+Later jobs (and your interactive shell on CHPC) pick the environment up by
+sourcing `chpc/config.sh` and calling `load_r_env`:
+
+```
+source chpc/config.sh
+load_r_env
+Rscript MetaAnalysis/run_fit.R MetaAnalysis/runs/<run> --if-needed
+Rscript MetaAnalysis/render_report.R MetaAnalysis/runs/<run>
+```
+
+`load_r_env` loads `R/4.5.2` and `quarto/1.3.450` (falling back to the
+tarball), pins BLAS to single-threaded (MaAsLin3 runs its own workers), and
+exports `R_LIBS_USER=$META_R_LIB` and `ODSI_ROOT=$REPO_ROOT` so both drivers
+find the right library and anchor their file paths at the CHPC checkout. Do
+not run the MaAsLin3 fits themselves on a login node — submit them through
+`sbatch`, same as every other compute stage (root `CLAUDE.md`, login-node
+policy). DEBIAS-M fits in particular must never start inside a Slurm job;
+fit locally, then rsync `Correcting/DebiasM/saved/` to CHPC before
+submitting.
+
 ## Merge phase — cohort assembly (`merge.sh`)
 
 After every study has finished `map` (`06_gg2_map.slurm`), the merge phase

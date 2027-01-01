@@ -232,3 +232,58 @@ check_allocation() {
         return 1
     fi
 }
+
+# --- R environment for the MetaAnalysis pipeline ------------------------------
+# Used by MetaAnalysis/run_fit.R and MetaAnalysis/render_report.R on CHPC. The
+# packages are installed once by chpc/jobs/build_r_env.slurm into META_R_LIB;
+# every later job sources this file and calls load_r_env(). If CHPC ever stops
+# shipping a quarto module, build_r_env.slurm drops a matching release tarball
+# under $HOME/software/quarto and this function puts that on PATH instead.
+export R_MODULE="${R_MODULE:-R/4.5.2}"
+export QUARTO_MODULE="${QUARTO_MODULE:-quarto/1.3.450}"
+export META_R_LIB="${META_R_LIB:-$HOME/software/R/odsi-meta-4.5}"
+export QUARTO_HOME="${QUARTO_HOME:-$HOME/software/quarto}"
+
+load_r_env() {
+    module purge 2>/dev/null || true
+
+    module load "$R_MODULE" \
+        || { echo "ERROR: could not load $R_MODULE. Check 'module spider R'." >&2; return 1; }
+
+    # Prefer a quarto module; fall back to the user tarball at $QUARTO_HOME.
+    if module spider "$QUARTO_MODULE" >/dev/null 2>&1; then
+        module load "$QUARTO_MODULE" \
+            || { echo "ERROR: could not load $QUARTO_MODULE. Check 'module spider quarto'." >&2; return 1; }
+    else
+        if [[ ! -x "$QUARTO_HOME/bin/quarto" ]]; then
+            echo "ERROR: no quarto module and no tarball at $QUARTO_HOME/bin/quarto." >&2
+            echo "       Run chpc/jobs/build_r_env.slurm to install one." >&2
+            return 1
+        fi
+        export PATH="$QUARTO_HOME/bin:$PATH"
+    fi
+
+    # MaAsLin3 starts its own workers; multi-threaded BLAS inside those workers
+    # oversubscribes the CPUs and eats wall time. Pin to single-threaded BLAS.
+    export OMP_NUM_THREADS=1
+    export OPENBLAS_NUM_THREADS=1
+    export MKL_NUM_THREADS=1
+
+    # Private library, portable repo root for the pipeline, and a UTF-8 locale
+    # (knitr stops on non-UTF-8 locales when rendering the report template).
+    export R_LIBS_USER="$META_R_LIB"
+    export ODSI_ROOT="$REPO_ROOT"
+    export LANG="${LANG:-en_US.UTF-8}"
+    export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+
+    command -v Rscript >/dev/null \
+        || { echo "ERROR: Rscript not on PATH after loading $R_MODULE." >&2; return 1; }
+    command -v quarto >/dev/null \
+        || { echo "ERROR: quarto not on PATH after loading $QUARTO_MODULE / $QUARTO_HOME." >&2; return 1; }
+
+    echo "[env] R            -> $(command -v Rscript) ($($(command -v Rscript) -e 'cat(as.character(getRversion()))'))"
+    echo "[env] quarto       -> $(command -v quarto) ($(quarto --version))"
+    echo "[env] R_LIBS_USER   = $R_LIBS_USER"
+    echo "[env] ODSI_ROOT     = $ODSI_ROOT"
+    echo "[env] BLAS threads  = 1 (OMP/OPENBLAS/MKL)"
+}

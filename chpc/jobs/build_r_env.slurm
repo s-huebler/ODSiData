@@ -1,0 +1,247 @@
+#!/bin/bash
+#SBATCH -J build_r_env
+#SBATCH -N 1
+#SBATCH -n 1
+#SBATCH -c 8
+#SBATCH --mem=32G
+#SBATCH -t 4:00:00
+#SBATCH -A notchpeak-shared-short
+#SBATCH -p notchpeak-shared-short
+#SBATCH -M notchpeak
+#SBATCH -o /uufs/chpc.utah.edu/common/home/u1477302/Documents/ODSiData/chpc/logs/build_r_env_%j.out
+#SBATCH -e /uufs/chpc.utah.edu/common/home/u1477302/Documents/ODSiData/chpc/logs/build_r_env_%j.err
+
+# =============================================================================
+# One-time R environment build for MetaAnalysis/ on CHPC.
+#   * installs Quarto 1.10.18 (matches the local Mac) under $HOME/software/quarto
+#     only if CHPC has no quarto module
+#   * installs the R packages the pipeline needs into $META_R_LIB, pinned to
+#     Bioconductor 3.21 and the 2026-12-31 Posit Package Manager CRAN snapshot
+#     for Rocky Linux 8, so CRAN versions line up with this Mac
+#   * verifies every package loads and fails on any mismatch in phyloseq,
+#     maaslin3 or lme4 (the load-bearing stack)
+#   * renders a small test doc with the same YAML as the report template, and
+#     fails if the HTML is missing or has a sidecar asset folder
+#
+# Safe to rerun: Quarto install, R package install, and the test render all
+# skip the work that has already been done. Submit once from the repo root:
+#
+#   sbatch chpc/jobs/build_r_env.slurm
+# =============================================================================
+
+set -euo pipefail
+
+JOB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$JOB_DIR/../.." && pwd)"
+# shellcheck disable=SC1091
+source "$REPO_ROOT/chpc/config.sh"
+
+QUARTO_VERSION="1.10.18"
+BIOC_VERSION="3.21"
+CRAN_SNAPSHOT="2026-12-31"
+CRAN_URL="https://packagemanager.posit.co/cran/__linux__/rhel8/${CRAN_SNAPSHOT}"
+
+mkdir -p "$REPO_ROOT/chpc/logs" "$META_R_LIB" "$QUARTO_HOME"
+
+# -----------------------------------------------------------------------------
+# 1) Quarto (tarball fallback only; no-op when a module is present)
+# -----------------------------------------------------------------------------
+module purge 2>/dev/null || true
+if module spider "$QUARTO_MODULE" >/dev/null 2>&1; then
+    echo "[$(date)] quarto module '$QUARTO_MODULE' available; skipping tarball install."
+elif [[ -x "$QUARTO_HOME/bin/quarto" ]]; then
+    echo "[$(date)] quarto already installed at $QUARTO_HOME/bin/quarto; skipping."
+else
+    echo "[$(date)] installing Quarto $QUARTO_VERSION tarball to $QUARTO_HOME ..."
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' EXIT
+    curl -fsSL \
+        "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-amd64.tar.gz" \
+        -o "$tmpdir/quarto.tar.gz"
+    tar -xzf "$tmpdir/quarto.tar.gz" -C "$QUARTO_HOME" --strip-components=1
+    rm -rf "$tmpdir"
+    trap - EXIT
+fi
+
+# -----------------------------------------------------------------------------
+# 2) Load the real run-time environment (modules, PATH, BLAS thread pins)
+# -----------------------------------------------------------------------------
+load_r_env
+
+# -----------------------------------------------------------------------------
+# 3) Install R packages (idempotent: checks which are already present)
+# -----------------------------------------------------------------------------
+export BUILD_META_R_LIB="$META_R_LIB"
+export BUILD_CRAN_URL="$CRAN_URL"
+export BUILD_BIOC_VERSION="$BIOC_VERSION"
+export BUILD_CORES="${SLURM_CPUS_PER_TASK:-8}"
+
+echo "[$(date)] installing R packages into $META_R_LIB ..."
+Rscript - <<'RSCRIPT'
+lib    <- Sys.getenv("BUILD_META_R_LIB")
+cran   <- Sys.getenv("BUILD_CRAN_URL")
+biocv  <- Sys.getenv("BUILD_BIOC_VERSION")
+ncpus  <- as.integer(Sys.getenv("BUILD_CORES", "8"))
+
+dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+.libPaths(c(lib, .libPaths()))
+options(
+  Ncpus = ncpus,
+  repos = c(CRAN = cran),
+  install.packages.compile.from.source = "never"
+)
+
+need <- function(p) !requireNamespace(p, quietly = TRUE)
+
+# BiocManager sets the Bioconductor release; everything else follows.
+if (need("BiocManager")) install.packages("BiocManager", lib = lib)
+BiocManager::install(version = biocv, ask = FALSE, update = FALSE, lib = lib)
+
+cran_pkgs <- c("dplyr", "tidyr", "tibble", "ggplot2", "ggExtra", "knitr",
+               "vegan", "compositions", "tidygraph", "ggraph", "ape",
+               "rmarkdown", "lme4")
+bioc_pkgs <- c("phyloseq", "ggtree", "Biostrings", "sva", "maaslin3")
+
+miss_cran <- cran_pkgs[vapply(cran_pkgs, need, logical(1))]
+if (length(miss_cran)) {
+  cat("Installing from CRAN snapshot:", paste(miss_cran, collapse = ", "), "\n")
+  install.packages(miss_cran, lib = lib)
+}
+
+miss_bioc <- bioc_pkgs[vapply(bioc_pkgs, need, logical(1))]
+if (length(miss_bioc)) {
+  cat("Installing from Bioconductor", biocv, ":", paste(miss_bioc, collapse = ", "), "\n")
+  ok <- tryCatch({
+    BiocManager::install(miss_bioc, ask = FALSE, update = FALSE, lib = lib)
+    TRUE
+  }, error = function(e) { message(conditionMessage(e)); FALSE })
+  # maaslin3 occasionally lags entering Bioconductor; fall back to GitHub if so.
+  still_miss <- miss_bioc[vapply(miss_bioc, need, logical(1))]
+  if (length(still_miss)) {
+    if ("maaslin3" %in% still_miss) {
+      if (need("remotes")) install.packages("remotes", lib = lib)
+      remotes::install_github("biobakery/maaslin3", lib = lib, upgrade = "never")
+    }
+    still_miss <- miss_bioc[vapply(miss_bioc, need, logical(1))]
+    if (length(still_miss))
+      stop("Could not install: ", paste(still_miss, collapse = ", "))
+  }
+}
+
+final_miss <- c(cran_pkgs, bioc_pkgs, "BiocManager")[
+  vapply(c(cran_pkgs, bioc_pkgs, "BiocManager"), need, logical(1))
+]
+if (length(final_miss))
+  stop("After install, still missing: ", paste(final_miss, collapse = ", "))
+cat("All packages present.\n")
+RSCRIPT
+
+# -----------------------------------------------------------------------------
+# 4) Load every package, and compare versions to r_env_versions.tsv
+# -----------------------------------------------------------------------------
+export BUILD_VERSIONS_FILE="$REPO_ROOT/chpc/r_env_versions.tsv"
+
+echo "[$(date)] verifying installed versions against $BUILD_VERSIONS_FILE ..."
+Rscript - <<'RSCRIPT'
+lib <- Sys.getenv("BUILD_META_R_LIB")
+.libPaths(c(lib, .libPaths()))
+
+mac <- read.table(Sys.getenv("BUILD_VERSIONS_FILE"),
+                  header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+
+rows <- lapply(seq_len(nrow(mac)), function(i) {
+  p <- mac$package[i]
+  v <- tryCatch({ suppressPackageStartupMessages(library(p, character.only = TRUE))
+                  as.character(packageVersion(p)) },
+                error = function(e) NA_character_)
+  data.frame(package = p, mac_version = mac$version[i], chpc_version = v,
+             stringsAsFactors = FALSE)
+})
+cmp <- do.call(rbind, rows)
+cmp$match <- !is.na(cmp$chpc_version) & cmp$mac_version == cmp$chpc_version
+print(cmp, row.names = FALSE)
+
+failed_to_load <- cmp$package[is.na(cmp$chpc_version)]
+if (length(failed_to_load)) {
+  stop("Packages that failed to load: ", paste(failed_to_load, collapse = ", "))
+}
+
+critical <- c("phyloseq", "maaslin3", "lme4")
+bad <- cmp[cmp$package %in% critical & !cmp$match, , drop = FALSE]
+if (nrow(bad)) {
+  stop("Critical packages differ from this Mac:\n",
+       paste(capture.output(print(bad, row.names = FALSE)), collapse = "\n"))
+}
+cat("All packages load; critical versions match this Mac.\n")
+RSCRIPT
+
+# -----------------------------------------------------------------------------
+# 5) Render a small test document with the same YAML as report.qmd
+# -----------------------------------------------------------------------------
+echo "[$(date)] rendering test document ..."
+TEST_DIR="$(mktemp -d)"
+trap 'rm -rf "$TEST_DIR"' EXIT
+cat > "$TEST_DIR/test.qmd" <<'QMD'
+---
+title: "R env self-test"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+    code-fold: true
+    fig-align: center
+params:
+  message: "default"
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+**Parameter:** `{r} params$message`
+
+::: {.panel-tabset}
+
+## Figure
+
+```{r}
+library(ggplot2)
+ggplot(mtcars, aes(mpg, hp, colour = factor(cyl))) +
+  geom_point(size = 2) +
+  labs(x = "mpg", y = "hp", colour = "cylinders")
+```
+
+## Table
+
+```{r}
+knitr::kable(head(mtcars), caption = "First six rows of mtcars.")
+```
+
+:::
+QMD
+
+(
+    cd "$TEST_DIR"
+    quarto render test.qmd -P message:portable
+)
+
+if [[ ! -f "$TEST_DIR/test.html" ]]; then
+    echo "ERROR: quarto render did not produce test.html" >&2
+    exit 1
+fi
+if [[ -d "$TEST_DIR/test_files" ]]; then
+    echo "ERROR: $TEST_DIR/test_files/ exists; the HTML is not self-contained." >&2
+    exit 1
+fi
+test_size=$(wc -c < "$TEST_DIR/test.html")
+if (( test_size < 20000 )); then
+    echo "ERROR: test.html is suspiciously small ($test_size bytes)." >&2
+    exit 1
+fi
+echo "[$(date)] test render OK ($test_size bytes, self-contained, no sidecar dir)."
+
+echo "[$(date)] build_r_env complete. Sourced env lives at:"
+echo "           R_LIBS_USER = $R_LIBS_USER"
+echo "           ODSI_ROOT   = $ODSI_ROOT"
+echo "           quarto      = $(command -v quarto)"
