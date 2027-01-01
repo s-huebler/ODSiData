@@ -269,13 +269,38 @@ load_r_env() {
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
 
-    # Private library, portable repo root for the pipeline, and a UTF-8 locale
-    # (knitr stops on non-UTF-8 locales when rendering the report template).
-    # R_LIBS_SITE is pointed at a non-existent path and R_LIBS is unset so R
-    # does NOT add CHPC's shared /uufs/.../r8/RLibs/4.5.2 library, which ships
-    # Bioconductor 3.22 packages that collide with our Bioc 3.21 pinning.
+    # Private library for the MetaAnalysis pipeline.
+    #
+    # CHPC's R install has a site Renviron/Rprofile that re-adds its shared
+    # /uufs/.../r8/RLibs/4.5.2 library (Bioconductor 3.22) to .libPaths() at
+    # every R start. Setting R_LIBS_SITE in the shell does not stop that,
+    # because Renviron.site is sourced AFTER the shell env and simply resets
+    # the variable. The robust fix is to replace the site's startup files
+    # entirely: point R_ENVIRON / R_ENVIRON_USER at chpc/r/Renviron.isolated
+    # (which only sets R_LIBS_SITE=/nonexistent) and R_PROFILE /
+    # R_PROFILE_USER at chpc/r/Rprofile.isolated (deliberately empty) so
+    # neither CHPC's site profile nor any user ~/.Renviron / ~/.Rprofile
+    # rewrites .libPaths() or options(repos=) under us. R's startup sources
+    # R_ENVIRON before Rscript's -e runs, so these must be exported BEFORE
+    # the first Rscript call below.
+    local _r_env="$REPO_ROOT/chpc/r/Renviron.isolated"
+    local _r_prof="$REPO_ROOT/chpc/r/Rprofile.isolated"
+    for _f in "$_r_env" "$_r_prof"; do
+        [[ -f "$_f" ]] || {
+            echo "ERROR: R startup substitute not found at $_f." >&2
+            echo "       chpc/r/Renviron.isolated and chpc/r/Rprofile.isolated ship in" >&2
+            echo "       the repo; make sure sparse-checkout is applied and you are in" >&2
+            echo "       the repo root." >&2
+            return 1
+        }
+    done
+    export R_ENVIRON="$_r_env"
+    export R_ENVIRON_USER="$_r_env"
+    export R_PROFILE="$_r_prof"
+    export R_PROFILE_USER="$_r_prof"
+
     export R_LIBS_USER="$META_R_LIB"
-    export R_LIBS_SITE="$HOME/software/R/site-disabled-does-not-exist"
+    export R_LIBS_SITE="/nonexistent"
     unset R_LIBS
     export ODSI_ROOT="$REPO_ROOT"
     export LANG="${LANG:-en_US.UTF-8}"

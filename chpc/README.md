@@ -250,11 +250,21 @@ tarball), pins BLAS to single-threaded (MaAsLin3 runs its own workers), and
 exports `R_LIBS_USER=$META_R_LIB` and `ODSI_ROOT=$REPO_ROOT` so both drivers
 find the right library and anchor their file paths at the CHPC checkout.
 It also points `R_LIBS_SITE` at a path that does not exist and `unset`s
-`R_LIBS`, so R does **not** include CHPC's shared
-`/uufs/.../r8/RLibs/4.5.2` library (which ships Bioconductor 3.22 and would
-otherwise shadow our Bioc 3.21 pinning). `chpc/jobs/build_r_env.slurm` and
-`chpc/jobs/10_meta_report.slurm` both check `.libPaths()` and fail if any
-surprise library is present. Do
+`R_LIBS`. That alone isn't enough, though: CHPC's system
+`Renviron.site`/`Rprofile.site` re-adds its shared
+`/uufs/.../r8/RLibs/4.5.2` library (Bioconductor 3.22) to `.libPaths()` at
+every R start, after the shell variables are read. `load_r_env` therefore
+also exports `R_ENVIRON` / `R_ENVIRON_USER` → `chpc/r/Renviron.isolated`
+(which only sets `R_LIBS_SITE=/nonexistent`) and `R_PROFILE` /
+`R_PROFILE_USER` → `chpc/r/Rprofile.isolated` (empty of R code),
+replacing both CHPC's site startup files and any stray
+`~/.Renviron`/`~/.Rprofile`. Everything the pipeline needs from an R
+profile (CRAN repository, HTTPUserAgent, Ncpus) is set explicitly inside
+the R blocks in `chpc/jobs/build_r_env.slurm`, so the report-rendering
+pipeline itself does not rely on any site-profile setting.
+`chpc/jobs/build_r_env.slurm` and `chpc/jobs/10_meta_report.slurm` both
+check `.libPaths()` and fail — pointing at the isolated startup files —
+if any surprise library is present. Do
 not run the MaAsLin3 fits themselves on a login node — submit them through
 `sbatch`, same as every other compute stage (root `CLAUDE.md`, login-node
 policy). DEBIAS-M fits in particular must never start inside a Slurm job;

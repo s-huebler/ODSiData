@@ -1,0 +1,7 @@
+# Renviron.isolated — site environment file substitute.
+# Pointed at by R_ENVIRON and R_ENVIRON_USER in load_r_env (chpc/config.sh)
+# so CHPC's /uufs/chpc.utah.edu/.../r8/R/etc/Renviron.site — which force-adds
+# its shared /uufs/.../r8/RLibs/4.5.2 library to .libPaths() (Bioc 3.22) — is
+# not loaded. Shell-level R_LIBS_SITE alone is not enough: the site file is
+# sourced AFTER the shell environment, so it just resets R_LIBS_SITE back.
+R_LIBS_SITE=/nonexistent

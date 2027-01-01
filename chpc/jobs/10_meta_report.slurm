@@ -80,9 +80,11 @@ _time_step() {
 }
 
 # Library isolation guard (mirrors chpc/jobs/build_r_env.slurm). load_r_env
-# should have left .libPaths() with only META_R_LIB and R's base library; a
-# stray CHPC site library here could silently load Bioc 3.22 packages over
-# our Bioc 3.21 fits.
+# points R_ENVIRON / R_ENVIRON_USER / R_PROFILE / R_PROFILE_USER at the
+# chpc/r/*.isolated substitutes so CHPC's site startup files can't re-add
+# their /uufs/.../r8/RLibs/4.5.2 library (Bioc 3.22) over our Bioc 3.21
+# fits. If .libPaths() has anything beyond META_R_LIB and R's base library
+# here, one of those startup redirects isn't in effect.
 Rscript - <<'RSCRIPT'
 meta <- Sys.getenv("META_R_LIB")
 actual  <- normalizePath(.libPaths(),                    mustWork = FALSE)
@@ -90,8 +92,11 @@ allowed <- normalizePath(c(meta, R.home("library")),     mustWork = FALSE)
 extra <- setdiff(actual, allowed)
 if (length(extra)) {
   cat(".libPaths():\n"); for (p in .libPaths()) cat("  ", p, "\n", sep = "")
-  stop("Unexpected entries on .libPaths() (fix R_LIBS_SITE / R_LIBS): ",
-       paste(extra, collapse = ", "))
+  stop("Unexpected entries on .libPaths(): ",
+       paste(extra, collapse = ", "),
+       ". Check that chpc/r/Renviron.isolated and chpc/r/Rprofile.isolated ",
+       "are present in the repo and that load_r_env has been called (it ",
+       "exports R_ENVIRON / R_ENVIRON_USER / R_PROFILE / R_PROFILE_USER).")
 }
 cat("library isolation OK (", length(actual), " entries)\n", sep = "")
 RSCRIPT

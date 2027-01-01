@@ -1,0 +1,7 @@
+# Rprofile.isolated — site profile substitute.
+# Pointed at by R_PROFILE and R_PROFILE_USER in load_r_env (chpc/config.sh)
+# so CHPC's /uufs/chpc.utah.edu/.../r8/R/etc/Rprofile.site — which may call
+# .libPaths(...) / setRepositories() / options(repos=...) at every R start —
+# is not loaded. Everything we need (repos, UserAgent, Ncpus) is set
+# explicitly inside the R blocks in chpc/jobs/build_r_env.slurm, so this
+# file is deliberately empty of R code.

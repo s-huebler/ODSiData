@@ -104,19 +104,22 @@ ncpus  <- as.integer(Sys.getenv("BUILD_CORES", "8"))
 dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 
 # -- Library isolation guard ------------------------------------------------
-# load_r_env exports R_LIBS_USER=META_R_LIB, R_LIBS_SITE=<nonexistent>, and
-# unsets R_LIBS, so .libPaths() should contain only META_R_LIB and R's own
-# base library. Anything else (especially CHPC's shared /uufs/.../r8/RLibs
-# which ships Bioc 3.22) means packages could be picked up from the wrong
-# library. Do NOT rewrite .libPaths() here — if it's wrong, the fix is in
-# load_r_env, not a workaround in this script.
+# load_r_env points R_ENVIRON / R_ENVIRON_USER at chpc/r/Renviron.isolated
+# and R_PROFILE / R_PROFILE_USER at chpc/r/Rprofile.isolated, so CHPC's site
+# startup files can't re-add /uufs/.../r8/RLibs/4.5.2 to .libPaths() after
+# the shell-level R_LIBS_SITE=/nonexistent we also set. At this point
+# .libPaths() must contain only META_R_LIB and R's own base library.
+# Anything else means a startup file is still being sourced.
 actual  <- normalizePath(.libPaths(),                              mustWork = FALSE)
 allowed <- normalizePath(c(lib, R.home("library")),                mustWork = FALSE)
 extra <- setdiff(actual, allowed)
 if (length(extra)) {
   cat(".libPaths():\n"); for (p in .libPaths()) cat("  ", p, "\n", sep = "")
-  stop("Unexpected entries on .libPaths() (fix R_LIBS_SITE / R_LIBS): ",
-       paste(extra, collapse = ", "))
+  stop("Unexpected entries on .libPaths(): ",
+       paste(extra, collapse = ", "),
+       ". Check that chpc/r/Renviron.isolated and chpc/r/Rprofile.isolated ",
+       "are present in the repo and that load_r_env has been called (it ",
+       "exports R_ENVIRON / R_ENVIRON_USER / R_PROFILE / R_PROFILE_USER).")
 }
 cat("library isolation OK; .libPaths():\n")
 for (p in .libPaths()) cat("  ", p, "\n", sep = "")
